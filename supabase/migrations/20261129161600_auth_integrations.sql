@@ -75,7 +75,7 @@ create table public.integration_connections (
   label text not null check (char_length(label) between 1 and 80),
   -- Non-secret settings (organization, tenant id, ...).
   settings jsonb not null default '{}'::jsonb check (jsonb_typeof(settings) = 'object'),
-  -- v1:iv:tag:ciphertext, AES-256-GCM, bound to (id, user_id). Write-only for users.
+  -- v1.iv.tag.ciphertext, AES-256-GCM, bound to (id, user_id). Write-only for users.
   secret_ciphertext text,
   -- Display hints only, for example {"token": "ends in 1a2b"}.
   secret_hints jsonb not null default '{}'::jsonb check (jsonb_typeof(secret_hints) = 'object'),
