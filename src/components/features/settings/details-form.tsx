@@ -2,9 +2,12 @@
 
 import { useState } from "react";
 import { updateProjectDetailsAction } from "@/app/actions";
-import { Button, Card, CardBody, CardHeader, Field, Input, Select, Textarea } from "@/components/ui";
+import { Button, Callout, Card, CardBody, CardHeader, Field, Input, Select, Textarea } from "@/components/ui";
 import { isoDate } from "@/lib/format";
+import type { CredentialState } from "@/lib/integrations/describe";
+import { NOTIFY_INTEGRATION } from "@/lib/integrations/kinds";
 import type { MessageChannel, Project } from "@/lib/types";
+import { ConnectionPicker, CredentialBadge, type ConnectionOption } from "./connection-picker";
 import { useAction } from "./use-action";
 
 export interface DetailsValues {
@@ -15,16 +18,37 @@ export interface DetailsValues {
   startDate: string;
   targetDate: string;
   notifyChannel: MessageChannel;
+  notifyConnectionId: string;
 }
 
-export function DetailsForm({ projectId, initial }: { projectId: string; initial: DetailsValues }) {
+export function DetailsForm({
+  projectId,
+  initial,
+  connections,
+  notifyCredential,
+  emailReady,
+}: {
+  projectId: string;
+  initial: DetailsValues;
+  connections: ConnectionOption[];
+  notifyCredential?: CredentialState;
+  emailReady: boolean;
+}) {
   const { run, pending } = useAction();
   const [values, setValues] = useState<DetailsValues>({ ...initial, startDate: isoDate(initial.startDate), targetDate: isoDate(initial.targetDate) });
   const set = <K extends keyof DetailsValues>(key: K, value: DetailsValues[K]) => setValues((current) => ({ ...current, [key]: value }));
+  const integration = NOTIFY_INTEGRATION[values.notifyChannel];
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    await run(() => updateProjectDetailsAction(projectId, values), { success: "Project details saved" });
+    await run(() => updateProjectDetailsAction(projectId, { ...values, notifyConnectionId: integration ? values.notifyConnectionId : "" }), { success: "Project details saved" });
+  }
+
+  function chooseChannel(channel: MessageChannel) {
+    const kind = NOTIFY_INTEGRATION[channel];
+    const keep = initial.notifyChannel === channel ? initial.notifyConnectionId : "";
+    const first = connections.find((option) => option.kind === kind && option.capabilities.includes("notify"))?.id ?? "";
+    setValues((current) => ({ ...current, notifyChannel: channel, notifyConnectionId: kind ? keep || first : "" }));
   }
 
   return (
@@ -58,14 +82,37 @@ export function DetailsForm({ projectId, initial }: { projectId: string; initial
               <Input type="date" value={values.targetDate} onChange={(event) => set("targetDate", event.target.value)} required />
             </Field>
           </div>
-          <Field label="Where questions to the team are sent" hint="When you ask a team member something, it is delivered here. The in-app inbox always keeps a copy.">
-            <Select value={values.notifyChannel} onChange={(event) => set("notifyChannel", event.target.value as MessageChannel)} className="md:max-w-xs">
-              <option value="in_app">In-app inbox only</option>
-              <option value="teams">Microsoft Teams</option>
-              <option value="email">Email</option>
-              <option value="slack">Slack</option>
-            </Select>
-          </Field>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Field label="Where questions to the team are sent" hint="When you ask a team member something, it is delivered here. The in-app inbox always keeps a copy.">
+              <Select value={values.notifyChannel} onChange={(event) => chooseChannel(event.target.value as MessageChannel)}>
+                <option value="in_app">In-app inbox only</option>
+                <option value="email">Email</option>
+                <option value="teams">Microsoft Teams</option>
+                <option value="slack">Slack</option>
+              </Select>
+            </Field>
+            {integration ? (
+              <ConnectionPicker
+                integration={integration}
+                options={connections}
+                value={values.notifyConnectionId}
+                current={initial.notifyChannel === values.notifyChannel ? notifyCredential : undefined}
+                needs="notify"
+                noneLabel="No connection (use the shared server webhook, if any)"
+                onChange={(connectionId) => set("notifyConnectionId", connectionId)}
+              />
+            ) : null}
+          </div>
+          {integration && initial.notifyChannel === values.notifyChannel && notifyCredential && notifyCredential.state !== "connection" && notifyCredential.state !== "none" ? (
+            <div className="text-[13px]">
+              <CredentialBadge credential={notifyCredential} />
+            </div>
+          ) : null}
+          {values.notifyChannel === "email" && !emailReady ? (
+            <Callout tone="warning" title="System email is not set up">
+              Questions are kept in the in-app inbox until an administrator sets up email on the server.
+            </Callout>
+          ) : null}
           <div className="flex justify-end">
             <Button type="submit" variant="primary" loading={pending}>
               Save details

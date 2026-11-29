@@ -33,7 +33,7 @@ interface Draft {
 
 const ROLE_LABEL: Record<Person["role"], string> = { admin: "Administrator", pd: "Project director", member: "Team member" };
 
-export function PeopleManager({ people, isAdmin }: { people: PersonRow[]; isAdmin: boolean }) {
+export function PeopleManager({ people, isAdmin, passwordSignIn = true }: { people: PersonRow[]; isAdmin: boolean; passwordSignIn?: boolean }) {
   const { run, pending } = useAction();
   const [draft, setDraft] = useState<Draft | null>(null);
 
@@ -55,7 +55,7 @@ export function PeopleManager({ people, isAdmin }: { people: PersonRow[]; isAdmi
           title: draft.title || undefined,
           role: isAdmin && draft.role !== (original?.role ?? "member") ? draft.role : undefined,
           handles: { github: draft.github, azureDevOps: draft.azureDevOps, jira: draft.jira, teams: draft.teams, slack: draft.slack },
-          password: isAdmin && draft.password ? draft.password : undefined,
+          password: isAdmin && passwordSignIn && draft.password ? draft.password : undefined,
         }),
       { success: draft.id ? "Person updated" : "Person added" },
     );
@@ -186,19 +186,21 @@ export function PeopleManager({ people, isAdmin }: { people: PersonRow[]; isAdmi
             </fieldset>
             {isAdmin ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Role" hint="Directors and administrators can sign in. Team members cannot.">
+                <Field label="Role" hint={passwordSignIn ? "Directors and administrators can sign in. Team members cannot." : "People sign up with their own email. Signing up makes them a director with no projects until they are added to one."}>
                   <Select value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value as Person["role"] })}>
                     <option value="member">Team member</option>
                     <option value="pd">Project director</option>
                     <option value="admin">Administrator</option>
                   </Select>
                 </Field>
-                <Field label={draft.id ? "New password" : "Password"} hint="At least 10 characters. Leave empty to keep the current one.">
-                  <Input type="password" autoComplete="new-password" value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} />
-                </Field>
+                {passwordSignIn ? (
+                  <Field label={draft.id ? "New password" : "Password"} hint="At least 10 characters. Leave empty to keep the current one.">
+                    <Input type="password" autoComplete="new-password" value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} />
+                  </Field>
+                ) : null}
               </div>
             ) : (
-              <p className="text-[13px] text-muted">Only administrators can change roles or set passwords.</p>
+              <p className="text-[13px] text-muted">{passwordSignIn ? "Only administrators can change roles or set passwords." : "Only administrators can change roles."}</p>
             )}
           </div>
         ) : null}

@@ -5,7 +5,10 @@ import { useState } from "react";
 import { removeSourceAction, upsertSourceAction } from "@/app/actions";
 import { SourceIcon, SOURCE_META } from "@/components/domain";
 import { Badge, Button, Callout, Card, CardBody, CardHeader, Dialog, EmptyState, Field, Input, RelativeTime, Select, Switch, Table, TBody, Td, Th, THead, Tr } from "@/components/ui";
+import type { CredentialState } from "@/lib/integrations/describe";
+import { SOURCE_CAPABILITY, SOURCE_INTEGRATION } from "@/lib/integrations/kinds";
 import type { SourceKind } from "@/lib/types";
+import { ConnectionPicker, CredentialBadge, type ConnectionOption } from "./connection-picker";
 import { useAction } from "./use-action";
 
 export interface ConnectorInfo {
@@ -21,19 +24,21 @@ export interface SourceItem {
   name: string;
   enabled: boolean;
   config: Record<string, string>;
+  connectionId?: string;
   secretEnv?: string;
+  credential?: CredentialState;
   lastSyncAt?: string;
   lastSyncStatus?: "ok" | "error" | "stubbed" | "never";
   lastSyncDetail?: string;
 }
 
 const HOW_TO: Record<string, string> = {
-  github: "Create a fine-grained personal access token with read access to the repository (contents, pull requests, issues and deployments).",
-  "azure-devops": "Create a personal access token with Code (read) and Work Items (read) scopes. For on-prem servers, also fill in the base URL.",
-  jira: "Create an API token for the account email above, from the Atlassian account security page.",
-  teams: "Provide a Microsoft Graph access token that can read the team's channel messages.",
-  outlook: "Provide a Microsoft Graph access token that can read the mailbox.",
-  slack: "Create a Slack bot token with channel history read access and invite the bot to the channel.",
+  github: "Choose your GitHub connection, then name the repository. The token needs read access to it.",
+  "azure-devops": "Choose your Azure DevOps connection, then name the project. Organization and server URL default to the connection's.",
+  jira: "Jira uses a server credential: an administrator sets JIRA_API_TOKEN (or another allowed variable) on the host, for the account email above.",
+  teams: "Choose a Teams connection that has the Entra app details (Channel.ReadBasic.All and ChannelMessage.Read.All application permissions).",
+  outlook: "Choose a Teams connection that has the Entra app details (Mail.Read application permission), and give the mailbox address.",
+  slack: "Choose a Slack connection with a bot token (channels:history), and invite the bot to the channel.",
   simulated: "No credentials needed. Generates realistic demo activity so the project is explorable.",
 };
 
@@ -46,10 +51,12 @@ interface Draft {
   name: string;
   enabled: boolean;
   config: Record<string, string>;
+  connectionId: string;
   secretEnv: string;
+  credential?: CredentialState;
 }
 
-export function SourcesManager({ projectId, sources, connectors }: { projectId: string; sources: SourceItem[]; connectors: ConnectorInfo[] }) {
+export function SourcesManager({ projectId, sources, connectors, connections, isAdmin }: { projectId: string; sources: SourceItem[]; connectors: ConnectorInfo[]; connections: ConnectionOption[]; isAdmin: boolean }) {
   const { run, pending } = useAction();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState<SourceItem | null>(null);
@@ -57,22 +64,35 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
   const kinds: ConnectorInfo[] = connectors.some((connector) => connector.kind === "simulated") ? connectors : [...connectors, { kind: "simulated", label: "Simulated activity (demo)", configHelp: [] }];
   const connector = draft ? kinds.find((candidate) => candidate.kind === draft.kind) : undefined;
   const kindLabel = (kind: string) => kinds.find((candidate) => candidate.kind === kind)?.label ?? kind;
-  const envName = draft ? draft.secretEnv || connector?.defaultSecretEnv : undefined;
+  const integration = draft ? SOURCE_INTEGRATION[draft.kind as SourceKind] : undefined;
 
+  function firstConnection(kind: string): string {
+    const wanted = SOURCE_INTEGRATION[kind as SourceKind];
+    return connections.find((option) => option.kind === wanted)?.id ?? "";
+  }
   function startAdd() {
     const first = kinds.find((candidate) => candidate.kind !== "simulated") ?? kinds[0];
-    setDraft({ kind: first.kind, name: "", enabled: true, config: {}, secretEnv: "" });
+    setDraft({ kind: first.kind, name: "", enabled: true, config: {}, connectionId: firstConnection(first.kind), secretEnv: "" });
   }
   function startEdit(source: SourceItem) {
-    setDraft({ id: source.id, kind: source.kind, name: source.name, enabled: source.enabled, config: { ...source.config }, secretEnv: source.secretEnv ?? "" });
+    setDraft({ id: source.id, kind: source.kind, name: source.name, enabled: source.enabled, config: { ...source.config }, connectionId: source.connectionId ?? "", secretEnv: source.secretEnv ?? "", credential: source.credential });
   }
+  const input = (d: { id?: string; kind: string; name: string; enabled: boolean; config: Record<string, string>; connectionId?: string; secretEnv?: string }) => ({
+    id: d.id,
+    kind: d.kind,
+    name: d.name || kindLabel(d.kind),
+    enabled: d.enabled,
+    config: d.config,
+    connectionId: d.connectionId || undefined,
+    secretEnv: d.connectionId ? undefined : d.secretEnv?.trim() || undefined,
+  });
   async function save() {
     if (!draft) return;
-    const result = await run(() => upsertSourceAction(projectId, { id: draft.id, kind: draft.kind, name: draft.name || kindLabel(draft.kind), enabled: draft.enabled, config: draft.config, secretEnv: draft.secretEnv.trim() || undefined }), { success: draft.id ? "Source updated" : "Source added" });
+    const result = await run(() => upsertSourceAction(projectId, input(draft)), { success: draft.id ? "Source updated" : "Source added" });
     if (result.ok) setDraft(null);
   }
   async function toggle(source: SourceItem, enabled: boolean) {
-    await run(() => upsertSourceAction(projectId, { id: source.id, kind: source.kind, name: source.name, enabled, config: source.config, secretEnv: source.secretEnv }), { success: enabled ? "Source enabled" : "Source paused" });
+    await run(() => upsertSourceAction(projectId, input({ ...source, enabled })), { success: enabled ? "Source enabled" : "Source paused" });
   }
   async function remove() {
     if (!removing) return;
@@ -81,6 +101,7 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
   }
 
   const missingRequired = draft && connector ? connector.configHelp.some((field) => field.required && !(draft.config[field.key] ?? "").trim()) : false;
+  const othersConnection = draft?.credential?.state === "connection" && !draft.credential.mine && draft.connectionId === draft.credential.connectionId;
 
   return (
     <Card as="section" aria-labelledby="sources-heading">
@@ -94,11 +115,11 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
         }
       />
       <CardBody className="space-y-4">
-        <Callout tone="info" title="Credentials never go in this app">
-          Each source names an <em>environment variable</em> that holds its credential, for example <code className="font-mono text-xs">GITHUB_TOKEN</code>. Set the variable on the host (in Vercel: Project Settings, Environment Variables, then redeploy). Only the name is stored here.
+        <Callout tone="info" title="Sources use your own connections">
+          Connect GitHub, Azure DevOps, Slack or Teams once under <a href="/integrations" className="font-medium text-accent hover:underline">Integrations</a>, then choose the connection here. Tokens are never shown on this page.
         </Callout>
         {sources.length === 0 ? (
-          <EmptyState icon={<Plug size={20} />} title="No sources connected" description="Add a source such as GitHub or Jira so the assistant has activity to work with." action={<Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={startAdd}>Add source</Button>} />
+          <EmptyState icon={<Plug size={20} />} title="No sources connected" description="Add a source such as GitHub or Azure DevOps so the assistant has activity to work with." action={<Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={startAdd}>Add source</Button>} />
         ) : (
           <Table>
             <THead>
@@ -106,7 +127,7 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
                 <Th>Source</Th>
                 <Th>Enabled</Th>
                 <Th>Last sync</Th>
-                <Th>Credential variable</Th>
+                <Th>Credential</Th>
                 <Th>
                   <span className="sr-only">Actions</span>
                 </Th>
@@ -115,7 +136,6 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
             <TBody>
               {sources.map((source) => {
                 const status = source.lastSyncStatus ?? "never";
-                const defaultEnv = connectors.find((candidate) => candidate.kind === source.kind)?.defaultSecretEnv;
                 return (
                   <Tr key={source.id}>
                     <Td className="min-w-48">
@@ -139,7 +159,9 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
                         {source.lastSyncDetail ? <span className="block max-w-xs break-words">{source.lastSyncDetail}</span> : null}
                       </div>
                     </Td>
-                    {source.secretEnv || defaultEnv ? <Td mono>{source.secretEnv ?? `${defaultEnv} (default)`}</Td> : <Td muted>None needed</Td>}
+                    <Td className="min-w-40">
+                      <CredentialBadge credential={source.credential} />
+                    </Td>
                     <Td>
                       <div className="flex justify-end gap-1">
                         <Button variant="ghost" size="sm" icon={<Pencil size={13} />} onClick={() => startEdit(source)} aria-label={`Edit ${source.name}`}>
@@ -162,7 +184,7 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
         open={draft !== null}
         onClose={() => setDraft(null)}
         title={draft?.id ? "Edit source" : "Add a source"}
-        description="Settings here are not secret. The credential is read from an environment variable on the host."
+        description="Settings here are not secret. The credential comes from the connection you choose."
         footer={
           <>
             <Button variant="ghost" onClick={() => setDraft(null)} disabled={pending}>
@@ -177,7 +199,7 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
         {draft && connector ? (
           <div className="space-y-4">
             <Field label="Kind of source">
-              <Select value={draft.kind} disabled={Boolean(draft.id)} onChange={(event) => setDraft({ ...draft, kind: event.target.value, config: {}, secretEnv: "" })}>
+              <Select value={draft.kind} disabled={Boolean(draft.id)} onChange={(event) => setDraft({ ...draft, kind: event.target.value, config: {}, connectionId: firstConnection(event.target.value), secretEnv: "", credential: undefined })}>
                 {kinds.map((candidate) => (
                   <option key={candidate.kind} value={candidate.kind}>
                     {candidate.label}
@@ -188,25 +210,34 @@ export function SourcesManager({ projectId, sources, connectors }: { projectId: 
             <Field label="Display name" hint="Shown in the source list. Defaults to the kind of source.">
               <Input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={connector.label} maxLength={80} />
             </Field>
+            {integration ? (
+              <ConnectionPicker
+                integration={integration}
+                options={connections}
+                value={draft.connectionId}
+                current={draft.credential}
+                needs={SOURCE_CAPABILITY[draft.kind as SourceKind]}
+                noneLabel={isAdmin ? "No connection (use a server variable)" : "No connection"}
+                onChange={(connectionId) => setDraft({ ...draft, connectionId })}
+              />
+            ) : null}
+            {othersConnection ? (
+              <Callout tone="info">This source uses {draft.credential?.state === "connection" ? draft.credential.ownerName : "another person"}&apos;s connection. You can rename or pause it; to change its settings, choose one of your own connections.</Callout>
+            ) : null}
             {connector.configHelp.map((field) => (
               <Field key={field.key} label={field.label} required={field.required}>
                 <Input value={draft.config[field.key] ?? ""} placeholder={field.placeholder} onChange={(event) => setDraft({ ...draft, config: { ...draft.config, [field.key]: event.target.value } })} />
               </Field>
             ))}
-            {draft.kind !== "simulated" ? (
-              <Field label="Credential environment variable" hint={`Enter the variable's name, not the secret. Leave empty to use ${connector.defaultSecretEnv ?? "the default"}.`}>
-                <Input className="font-mono" value={draft.secretEnv} placeholder={connector.defaultSecretEnv ?? "MY_SERVICE_TOKEN"} onChange={(event) => setDraft({ ...draft, secretEnv: event.target.value.toUpperCase() })} autoCapitalize="characters" spellCheck={false} />
+            {draft.kind !== "simulated" && !draft.connectionId && isAdmin ? (
+              <Field label="Server credential variable (administrators)" hint={`The name of an allowed environment variable on the host, not the secret. Leave empty to use ${connector.defaultSecretEnv ?? "the default"}.`}>
+                <Input className="font-mono" value={draft.secretEnv} placeholder={connector.defaultSecretEnv ?? "PA_SOURCE_MY_TOKEN"} onChange={(event) => setDraft({ ...draft, secretEnv: event.target.value.toUpperCase() })} autoCapitalize="characters" spellCheck={false} />
               </Field>
             ) : null}
             <Switch label="Enabled" description="When off, this source is skipped during syncs but kept in the list." checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />
             <div className="rounded-lg border border-line bg-surface-2 p-3 text-[13px]">
               <p className="font-medium">How to connect</p>
               <p className="mt-1 text-muted">{HOW_TO[draft.kind] ?? "Provide the settings above."}</p>
-              {envName ? (
-                <p className="mt-1 text-muted">
-                  Then set <code className="font-mono text-xs text-fg">{envName}</code> on the host (for example Vercel, Project Settings, Environment Variables) and redeploy.
-                </p>
-              ) : null}
             </div>
           </div>
         ) : null}

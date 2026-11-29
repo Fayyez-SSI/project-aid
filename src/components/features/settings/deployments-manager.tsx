@@ -4,6 +4,10 @@ import { Pencil, Plus, Rocket, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { removeDeployTargetAction, upsertDeployTargetAction } from "@/app/actions";
 import { Badge, Button, Callout, Card, CardBody, CardHeader, Dialog, EmptyState, Field, Input, Select, Table, TBody, Td, Th, THead, Tr } from "@/components/ui";
+import type { CredentialState } from "@/lib/integrations/describe";
+import { DEPLOY_INTEGRATION } from "@/lib/integrations/kinds";
+import type { DeployTarget } from "@/lib/types";
+import { ConnectionPicker, CredentialBadge, type ConnectionOption } from "./connection-picker";
 import { useAction } from "./use-action";
 
 export interface DeployTargetItem {
@@ -11,7 +15,9 @@ export interface DeployTargetItem {
   environment: string;
   provider: string;
   config: Record<string, string>;
+  connectionId?: string;
   secretEnv?: string;
+  credential?: CredentialState;
 }
 
 interface ProviderInfo {
@@ -24,7 +30,7 @@ interface ProviderInfo {
 const PROVIDERS: Record<string, ProviderInfo> = {
   vercel: {
     label: "Vercel",
-    description: "Reads deployments of a Vercel project. Set the token variable on the host.",
+    description: "Reads deployments of a Vercel project. Uses a server credential an administrator sets (VERCEL_TOKEN by default).",
     fields: [
       { key: "projectId", label: "Vercel project id", required: true, placeholder: "prj_..." },
       { key: "teamId", label: "Team id", required: false, placeholder: "team_..." },
@@ -33,7 +39,7 @@ const PROVIDERS: Record<string, ProviderInfo> = {
   },
   github: {
     label: "GitHub deployments",
-    description: "Reads GitHub deployment statuses for a repository environment.",
+    description: "Reads GitHub deployment statuses for a repository environment, with your GitHub connection.",
     fields: [
       { key: "owner", label: "Owner or organisation", required: true, placeholder: "acme" },
       { key: "repo", label: "Repository", required: true, placeholder: "web-app" },
@@ -55,19 +61,24 @@ interface Draft {
   environment: string;
   provider: string;
   config: Record<string, string>;
+  connectionId: string;
   secretEnv: string;
+  credential?: CredentialState;
 }
 
-export function DeploymentsManager({ projectId, targets }: { projectId: string; targets: DeployTargetItem[] }) {
+export function DeploymentsManager({ projectId, targets, connections, isAdmin }: { projectId: string; targets: DeployTargetItem[]; connections: ConnectionOption[]; isAdmin: boolean }) {
   const { run, pending } = useAction();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState<DeployTargetItem | null>(null);
   const info = draft ? PROVIDERS[draft.provider] : undefined;
+  const integration = draft ? DEPLOY_INTEGRATION[draft.provider as DeployTarget["provider"]] : undefined;
   const missing = draft && info ? !draft.environment.trim() || info.fields.some((field) => field.required && !(draft.config[field.key] ?? "").trim()) : true;
+  const firstConnection = (provider: string) => connections.find((option) => option.kind === DEPLOY_INTEGRATION[provider as DeployTarget["provider"]])?.id ?? "";
 
   async function save() {
     if (!draft) return;
-    const result = await run(() => upsertDeployTargetAction(projectId, { id: draft.id, environment: draft.environment, provider: draft.provider, config: draft.config, secretEnv: draft.secretEnv.trim() || undefined }), { success: draft.id ? "Target updated" : "Target added" });
+    const input = { id: draft.id, environment: draft.environment, provider: draft.provider, config: draft.config, connectionId: draft.connectionId || undefined, secretEnv: draft.connectionId ? undefined : draft.secretEnv.trim() || undefined };
+    const result = await run(() => upsertDeployTargetAction(projectId, input), { success: draft.id ? "Target updated" : "Target added" });
     if (result.ok) setDraft(null);
   }
   async function remove() {
@@ -86,14 +97,14 @@ export function DeploymentsManager({ projectId, targets }: { projectId: string; 
         title={<span id="deploy-heading">Deployments</span>}
         description="The environments to watch. A failed deployment can open an incident."
         actions={
-          <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => setDraft({ environment: "", provider: "vercel", config: {}, secretEnv: "" })}>
+          <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => setDraft({ environment: "", provider: "healthcheck", config: {}, connectionId: "", secretEnv: "" })}>
             Add target
           </Button>
         }
       />
       <CardBody className="space-y-4">
-        <Callout tone="info" title="Credentials never go in this app">
-          Provider tokens are read from environment variables on the host. Enter only the variable name, and set its value in your hosting settings.
+        <Callout tone="info" title="No tokens on this page">
+          GitHub targets use your GitHub connection from Integrations. Health checks need no credential. Vercel targets use a server credential set by an administrator.
         </Callout>
         {targets.length === 0 ? (
           <EmptyState icon={<Rocket size={20} />} title="No deployment targets" description="Add an environment such as production so deployment status shows on the project." />
@@ -104,7 +115,7 @@ export function DeploymentsManager({ projectId, targets }: { projectId: string; 
                 <Th>Environment</Th>
                 <Th>Provider</Th>
                 <Th>Settings</Th>
-                <Th>Credential variable</Th>
+                <Th>Credential</Th>
                 <Th>
                   <span className="sr-only">Actions</span>
                 </Th>
@@ -120,10 +131,18 @@ export function DeploymentsManager({ projectId, targets }: { projectId: string; 
                   <Td className="max-w-xs break-words" muted>
                     {summary(target)}
                   </Td>
-                  {target.secretEnv ?? PROVIDERS[target.provider]?.defaultEnv ? <Td mono>{target.secretEnv ?? `${PROVIDERS[target.provider]?.defaultEnv} (default)`}</Td> : <Td muted>None needed</Td>}
+                  <Td className="min-w-40">
+                    <CredentialBadge credential={target.credential} />
+                  </Td>
                   <Td>
                     <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="sm" icon={<Pencil size={13} />} aria-label={`Edit ${target.environment}`} onClick={() => setDraft({ id: target.id, environment: target.environment, provider: target.provider, config: { ...target.config }, secretEnv: target.secretEnv ?? "" })}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<Pencil size={13} />}
+                        aria-label={`Edit ${target.environment}`}
+                        onClick={() => setDraft({ id: target.id, environment: target.environment, provider: target.provider, config: { ...target.config }, connectionId: target.connectionId ?? "", secretEnv: target.secretEnv ?? "", credential: target.credential })}
+                      >
                         Edit
                       </Button>
                       <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} aria-label={`Remove ${target.environment}`} onClick={() => setRemoving(target)}>
@@ -159,7 +178,7 @@ export function DeploymentsManager({ projectId, targets }: { projectId: string; 
               <Input value={draft.environment} onChange={(event) => setDraft({ ...draft, environment: event.target.value })} maxLength={40} />
             </Field>
             <Field label="Provider" hint={info.description}>
-              <Select value={draft.provider} onChange={(event) => setDraft({ ...draft, provider: event.target.value, config: {}, secretEnv: "" })}>
+              <Select value={draft.provider} onChange={(event) => setDraft({ ...draft, provider: event.target.value, config: {}, connectionId: firstConnection(event.target.value), secretEnv: "", credential: undefined })}>
                 {Object.entries(PROVIDERS).map(([value, provider]) => (
                   <option key={value} value={value}>
                     {provider.label}
@@ -167,13 +186,24 @@ export function DeploymentsManager({ projectId, targets }: { projectId: string; 
                 ))}
               </Select>
             </Field>
+            {integration ? (
+              <ConnectionPicker
+                integration={integration}
+                options={connections}
+                value={draft.connectionId}
+                current={draft.credential}
+                needs="deployments"
+                noneLabel={isAdmin ? "No connection (use a server variable)" : "No connection"}
+                onChange={(connectionId) => setDraft({ ...draft, connectionId })}
+              />
+            ) : null}
             {info.fields.map((field) => (
               <Field key={field.key} label={field.label} required={field.required}>
                 <Input value={draft.config[field.key] ?? ""} placeholder={field.placeholder} onChange={(event) => setDraft({ ...draft, config: { ...draft.config, [field.key]: event.target.value } })} />
               </Field>
             ))}
-            {info.defaultEnv ? (
-              <Field label="Credential environment variable" hint={`The variable's name, not the secret. Leave empty to use ${info.defaultEnv}.`}>
+            {info.defaultEnv && !draft.connectionId && isAdmin ? (
+              <Field label="Server credential variable (administrators)" hint={`The name of an allowed environment variable, not the secret. Leave empty to use ${info.defaultEnv}.`}>
                 <Input className="font-mono" value={draft.secretEnv} placeholder={info.defaultEnv} onChange={(event) => setDraft({ ...draft, secretEnv: event.target.value.toUpperCase() })} spellCheck={false} />
               </Field>
             ) : null}

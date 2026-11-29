@@ -1,20 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { errorMessage, type ActionResult } from "@/lib/action-result";
 import { requireProject } from "@/lib/auth/access";
 import { requireActorOrThrow } from "@/lib/auth/current";
-import { verifyPassword } from "@/lib/auth/password";
-import { SESSION_COOKIE, createSessionToken, sessionCookieOptions } from "@/lib/auth/session";
 import { loadPeople, loadProjectData } from "@/lib/knowledge/evidence";
-import { audit, rateLimit } from "@/lib/security/audit";
+import { rateLimit } from "@/lib/security/audit";
 import * as admin from "@/lib/services/admin";
 import * as chat from "@/lib/services/chat";
 import * as commands from "@/lib/services/commands";
 import * as learning from "@/lib/services/learning";
-import { getStore } from "@/lib/store";
 import type { Actor, FeatureFlags, Feedback, Milestone, Person, PrivacySettings, Project, ReportKind, Ticket } from "@/lib/types";
 import type { TicketDraft } from "@/lib/workflows/tickets";
 
@@ -37,43 +33,13 @@ async function act<T>(fn: (actor: Actor) => Promise<T>, paths: string[] = []): P
 
 const projectPath = (projectId: string) => `/projects/${projectId}`;
 
-// --- authentication --------------------------------------------------------------
-
-export async function loginAction(_previous: { error?: string } | undefined, formData: FormData): Promise<{ error?: string }> {
-  const email = String(formData.get("email") ?? "").trim().toLowerCase();
-  const password = String(formData.get("password") ?? "");
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  // Tight in production; looser locally so automated checks can sign in repeatedly.
-  const scale = process.env.NODE_ENV === "production" ? 1 : 50;
-  if (!rateLimit(`login:${ip}`, 10 * scale, 10 * 60 * 1000).ok || !rateLimit(`login:${email}`, 6 * scale, 10 * 60 * 1000).ok) {
-    return { error: "Too many attempts. Wait a few minutes and try again." };
-  }
-  const store = await getStore();
-  const person = (await store.list("people")).find((candidate) => candidate.email.toLowerCase() === email);
-  // The same message for an unknown account and a wrong password.
-  if (!person || person.role === "member" || !verifyPassword(password, person.passwordHash)) {
-    await audit({ id: person?.id ?? "anonymous" }, "auth.login_failed", { detail: email.slice(0, 80) });
-    return { error: "That email and password do not match an account." };
-  }
-  const token = createSessionToken(person.id);
-  if (!token) return { error: "Sign-in is not configured on this deployment. Set AUTH_SECRET and redeploy." };
-  (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions);
-  await audit({ id: person.id }, "auth.login");
-  redirect("/");
-}
-
-export async function logoutAction(): Promise<void> {
-  (await cookies()).delete(SESSION_COOKIE);
-  redirect("/login");
-}
-
 // --- project setup ---------------------------------------------------------------
 
 export async function createProjectAction(input: commands.NewProjectInput): Promise<ActionResult<{ id: string }>> {
   return act(async (actor) => ({ id: (await commands.createProject(actor, input)).id }), ["/"]);
 }
 
-export async function updateProjectDetailsAction(projectId: string, patch: Partial<Pick<Project, "name" | "client" | "description" | "status" | "startDate" | "targetDate" | "notifyChannel">>): Promise<ActionResult> {
+export async function updateProjectDetailsAction(projectId: string, patch: Partial<Pick<Project, "name" | "client" | "description" | "status" | "startDate" | "targetDate" | "notifyChannel" | "notifyConnectionId">>): Promise<ActionResult> {
   return act(async (actor) => (await commands.updateProjectDetails(actor, projectId, patch), null), ["/"]);
 }
 
@@ -85,7 +51,7 @@ export async function setPrivacyAction(projectId: string, patch: Partial<Privacy
   return act(async (actor) => (await commands.setPrivacy(actor, projectId, patch), null), [projectPath(projectId)]);
 }
 
-export async function upsertSourceAction(projectId: string, input: { id?: string; kind: string; name: string; enabled: boolean; config: Record<string, string>; secretEnv?: string }): Promise<ActionResult> {
+export async function upsertSourceAction(projectId: string, input: { id?: string; kind: string; name: string; enabled: boolean; config: Record<string, string>; connectionId?: string; secretEnv?: string }): Promise<ActionResult> {
   return act(async (actor) => (await commands.upsertSource(actor, projectId, input), null), [projectPath(projectId)]);
 }
 
@@ -93,7 +59,7 @@ export async function removeSourceAction(projectId: string, sourceId: string): P
   return act(async (actor) => (await commands.removeSource(actor, projectId, sourceId), null), [projectPath(projectId)]);
 }
 
-export async function upsertDeployTargetAction(projectId: string, input: { id?: string; environment: string; provider: string; config: Record<string, string>; secretEnv?: string }): Promise<ActionResult> {
+export async function upsertDeployTargetAction(projectId: string, input: { id?: string; environment: string; provider: string; config: Record<string, string>; connectionId?: string; secretEnv?: string }): Promise<ActionResult> {
   return act(async (actor) => (await commands.upsertDeployTarget(actor, projectId, input), null), [projectPath(projectId)]);
 }
 

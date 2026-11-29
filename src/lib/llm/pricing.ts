@@ -12,10 +12,12 @@ const PRICES: [prefix: string, input: number, output: number][] = [
   ["claude-sonnet-5", 2, 10],
   ["claude-haiku-5-5", 0.1, 0.5],
   ["claude-haiku-4-5", 1, 5],
+  // Gateway aliases such as "claude-haiku" that hide the version; the gateway's cost header wins when sent.
+  ["claude-haiku", 0.1, 0.5],
 ];
 
 export function priceOf(model: string): { input: number; output: number } | null {
-  const bare = model.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : model;
+  const bare = (model.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : model).toLowerCase();
   const match = PRICES.find(([prefix]) => bare.startsWith(prefix));
   return match ? { input: match[1], output: match[2] } : null;
 }

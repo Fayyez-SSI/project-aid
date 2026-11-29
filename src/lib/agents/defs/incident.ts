@@ -69,20 +69,20 @@ export const incidentInvestigator = defineToolAgent<InvestigatorInput>({
   title: "Investigate the failure",
   description: "Looks at the failed deployment, its log and the changes since the last healthy release, and reports what most likely broke.",
   tier: "smart",
-  version: "1.0",
+  version: "1.1",
   effort: "medium",
-  maxTokens: 3000,
-  maxIterations: 6,
+  maxTokens: 1000,
+  maxIterations: 3,
   system: `You are the on-call investigator for a software project. A deployment has failed or a service is degraded. Establish what changed and what most plausibly caused the failure.
 
-Work like a careful engineer: read the failure log first, then compare it with the changes made since the last healthy deployment. Use the tools to look up anything missing. Prefer the simplest explanation that fits the log. Report: (1) what the log shows, (2) the changes that could explain it, ranked, each with its reference like [E4] and the reasoning, (3) what would confirm or rule out the leading explanation, (4) anything you could not determine. Cite only references from the evidence or tool results. Do not propose a fix.`,
+Work like a careful engineer: read the failure log first, then compare it with the changes made since the last healthy deployment. Use the tools only to look up something missing. Prefer the simplest explanation that fits the log. Report in under 250 words: (1) what the log shows, (2) the changes that could explain it, ranked, each with its reference like [E4] and the reasoning, (3) what would confirm or rule out the leading explanation, (4) anything you could not determine. Cite only references from the evidence or tool results. Do not propose a fix.`,
   tools: (input) => input.tools,
   prompt(input) {
     return [
       `Project: ${input.projectName}. Environment: ${input.environment}. Failure time: ${input.failedAt}.`,
       `What was detected: ${truncate(input.failureDetail, 400)}`,
       wrapUntrusted("failure log", input.log || "(no log captured)", 6000),
-      wrapUntrusted("evidence", evidenceLines(input.evidence) || "(nothing gathered yet)", 20_000),
+      wrapUntrusted("evidence", evidenceLines(input.evidence) || "(nothing gathered yet)", 12_000),
     ].join("\n\n");
   },
   fallback(input) {
@@ -131,7 +131,7 @@ export const incidentTriager = defineAgent<TriagerInput, TriageOutput>({
   tier: "smart",
   version: "1.0",
   effort: "medium",
-  maxTokens: 2500,
+  maxTokens: 900,
   system: `You are the incident commander for a software project. From the investigator's findings and the evidence, produce a calm, accurate assessment for a project director.
 
 Be honest about uncertainty: confidence above 0.8 requires the log to point directly at a specific change. If no change explains the failure, say so and keep confidence low. Cite references like [E4] for every factual statement and list as suspects only references that exist in the evidence. Do not propose code changes here.`,
@@ -206,7 +206,7 @@ export const fixProposer = defineAgent<FixProposerInput, FixOutput>({
   tier: "smart",
   version: "1.0",
   effort: "medium",
-  maxTokens: 3500,
+  maxTokens: 1500,
   system: `You are a senior engineer proposing a fix for a production incident. Your proposal goes to an independent reviewer and then to a human, who must approve it before anything is applied. You cannot run or merge anything.
 
 Prefer the smallest, most reversible action that restores service: reverting the offending change beats patching forward unless the revert itself is risky (for example a database migration that already ran). You have summaries of changes, not the source code, so do not write code you have not seen: give a patch only when the change is evident from the evidence, otherwise describe the change precisely and leave patch null. Always include a rollback plan and a test plan that starts on staging. Never suggest destructive or irreversible operations (dropping data, force pushes, disabling checks, skipping review). When this is a revision, address every reviewer concern explicitly.`,
@@ -268,7 +268,7 @@ export const fixReviewer = defineAgent<FixReviewerInput, ReviewOutput>({
   tier: "smart",
   version: "1.0",
   effort: "medium",
-  maxTokens: 2500,
+  maxTokens: 900,
   system: `You are an independent reviewer of a proposed incident fix. You did not write it and your job is to find what is wrong with it before a human is asked to approve it.
 
 Check: does it address the suspected cause, or only a symptom; is the suspected cause well enough supported to act on (if confidence is low, the plan must confirm the cause first); is every step reversible; does testing start on staging; is anything destructive, irreversible, or bypassing review; is the stated risk honest. Approve only when you would be comfortable putting your name on it. Ask for revision when the gaps are fixable, and say exactly what to change. Reject when the approach is wrong or unsafe.`,

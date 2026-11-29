@@ -6,6 +6,7 @@ import { ProjectTabs } from "@/components/shell";
 import { SyncButton } from "@/components/features/sync-button";
 import { AccessError } from "@/lib/auth/access";
 import { requireActor } from "@/lib/auth/current";
+import { projectReadiness } from "@/lib/integrations/readiness";
 import { getProjectOverview } from "@/lib/services/queries";
 
 export default async function ProjectLayout({ children, params }: LayoutProps<"/projects/[id]">) {
@@ -19,6 +20,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps<"/
     throw error;
   }
   const { project, snapshot } = overview;
+  const readiness = await projectReadiness(actor, id);
   return (
     <>
       <PageHeader
@@ -39,7 +41,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps<"/
             <LinkButton href={`/projects/${id}/chat`} variant="secondary" icon={<MessageSquareText size={14} aria-hidden />}>
               Ask
             </LinkButton>
-            <SyncButton projectId={id} />
+            <SyncButton projectId={id} hint={readiness.activity.ready ? undefined : readiness.activity.notice?.detail} />
           </>
         }
         className="mb-3"

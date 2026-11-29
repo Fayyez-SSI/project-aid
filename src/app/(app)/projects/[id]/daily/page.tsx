@@ -5,6 +5,8 @@ import { Badge, Callout, Card, CardBody, CardHeader, EmptyState, RelativeTime } 
 import { ChangeTypeBadge, CitationList, Markdown } from "@/components/domain";
 import { FeedbackButtons } from "@/components/features/feedback-buttons";
 import { DailySyncButton } from "@/components/features/project/daily-sync-button";
+import { IntegrationNotice } from "@/components/features/integration-notice";
+import { projectReadiness } from "@/lib/integrations/readiness";
 import { AccessError } from "@/lib/auth/access";
 import { requireActor } from "@/lib/auth/current";
 import { formatDate } from "@/lib/format";
@@ -51,9 +53,11 @@ export default async function DailyPage({ params, searchParams }: PageProps<"/pr
   const earlier = digests.filter((d) => d.id !== digest?.id);
   const nameOf = new Map(team.map((m) => [m.id, m.name]));
   const isLatest = digest && digest.id === digests[0]?.id;
+  const readiness = await projectReadiness(actor, id);
 
   return (
     <div className="space-y-6">
+      {project.features.dailySync ? <IntegrationNotice readiness={readiness.activity} /> : null}
       <Card as="section">
         <CardBody className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 max-w-2xl">

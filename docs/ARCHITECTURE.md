@@ -25,13 +25,16 @@ flowchart TB
     LLM[Anthropic API: reasoning + summarising]
     LOCAL[Local model: private code]
     CONN[Connectors: GitHub, Azure DevOps, Jira, Teams, Outlook, Slack, deploy monitors]
-    MSG[Messengers: in-app, Teams, email, Slack]
+    MSG[Messengers: in-app, Teams, email over SMTP, Slack]
     DB[(Store: memory + JSON file, or Upstash Redis)]
+    SB[(Supabase: Auth, profiles, encrypted integration connections under RLS)]
   end
   WEB & MCP & CHAT & HOOKS --> ACT --> SVC --> WF --> RT --> AG
   WF --> EV & MET & CONN & MSG
   RT --> LLM & LOCAL
   SVC & WF & RT --> DB
+  ACT & SVC --> SB
+  WF -- resolver decrypts the owner's credential --> SB
 ```
 
 ## Source layout
@@ -49,7 +52,10 @@ flowchart TB
 | `src/lib/services/` | Read models and commands with access control; `snapshot.ts` holds the health rules |
 | `src/lib/tools/registry.ts` | The tool surface exposed over MCP |
 | `src/lib/security/` | Redaction, untrusted-content wrapping, signatures, rate limiting, audit |
-| `src/lib/auth/` | Sessions, passwords, project access, personal access tokens |
+| `src/lib/auth/` | Supabase sign-in and account linking, legacy sessions, project access, personal access tokens |
+| `src/lib/supabase/` | Supabase clients: browser, server (cookies), proxy session refresh, server-only admin |
+| `src/lib/integrations/` | Integration catalog and connection tests, encryption, connection storage, the credential resolver, readiness rules |
+| `supabase/migrations/` | Profiles and integration connections with row-level security and column privileges |
 | `src/lib/store/` | Document store interface with memory and Redis adapters |
 | `src/lib/seed/` | Demo portfolio and the event simulator |
 | `src/app/` | Pages, server actions (`actions.ts`), API routes |
@@ -133,15 +139,18 @@ Retrieval is lexical with recency and importance boosts. It is dependency-free a
 
 | Concern | Control |
 |---|---|
-| API keys | Read from environment variables by the SDK. Never in code, the database, logs or responses. Sources reference a credential by environment variable name. The setup page reports only whether a variable is set. |
-| Sign-in | scrypt password hashes; HMAC-signed, expiring, HTTP-only, same-site session cookies; login rate limiting; production fails closed without `AUTH_SECRET`. |
+| Platform keys | Model, Redis, Supabase secret, SMTP and encryption keys are read from environment variables on the server. Never in code, the database, logs or responses. The setup page reports only whether a variable is set. |
+| Integration credentials | Each user's tokens are encrypted with AES-256-GCM before storage (`v1.iv.tag.ciphertext`), with the connection id and owner as additional authenticated data, so a ciphertext copied to another row or user does not decrypt. Supabase row-level security limits every row to its owner, and column privileges let the signed-in role write the ciphertext but never select it. The browser receives only hints ("ends in 1a2b"); saved secrets are never sent back to a form. Only the server, with the Supabase secret key, decrypts a credential, and only for a source, deployment target or notification channel whose recorded owner is the connection's owner. Only the owner can attach a connection; a co-director can pause or rename that source but not change where it points. Connection tests and test messages are rate limited. A revoked token marks the connection "needs reconnecting" and the affected pages say so. |
+| Shared server credentials | A source can name a host environment variable instead of a connection, but only an administrator can set it, and only allowlisted names (`GITHUB_TOKEN`, `AZURE_DEVOPS_PAT`, ..., `PA_SOURCE_*`, `SOURCE_SECRET_ENVS`) can be read, at save time and again at run time. |
+| Outbound requests | Server URLs typed into sources and health checks must be public https addresses (no private, loopback or link-local ranges). Slack and Teams webhooks must be on Slack's or Microsoft's hosts. |
+| Sign-in | Supabase Auth: email and password with email confirmation; the session is refreshed in `proxy.ts` and verified with `getClaims()` (signature-checked), never trusted from the cookie alone. `ADMIN_EMAILS` decides administrators; an optional domain or email allowlist decides who can sign up. Without Supabase, the legacy scrypt and HMAC-cookie sign-in runs in development only; production fails closed. |
 | Authorisation | Every service function takes the caller and checks project access. A PD sees only projects they direct. "Not found" and "not yours" are indistinguishable. Team members have no portal access. Chats and notes are private to their owner. |
 | API and MCP access | Personal access tokens, stored as SHA-256 hashes, shown once, read-only or read-write, revocable, rate limited. MCP tools run as the token's owner through the same services. |
 | Prompt injection | Everything from repositories, chats and documents is redacted, wrapped in a delimited block and declared to be data in every system prompt. Agents that read untrusted content have no write tools. Routing decisions (who is contacted, which project) are made in code against the project's team. Instruction-like text is tagged and written to the audit log. |
 | Secret leakage | Credentials are stripped by pattern before any model sees content and before anything is stored. |
 | Proprietary code | Per-project privacy mode; raw diffs are dropped after summarising by default. |
 | Unsafe automation | Tickets, questions to the team, fixes and lessons need a human click. Fix proposals pass mechanical safety checks that the reviewing model cannot override. Nothing is merged or deployed by the system. |
-| Webhooks and schedules | HMAC verification for GitHub, Slack and Teams; bearer secret for the scheduled job; endpoints are closed when their secret is not configured. Outbound replies to Slack only go to `hooks.slack.com`. |
+| Webhooks and schedules | HMAC verification for GitHub, Slack and Teams, with either the host's secret or the secret saved on one user's connection (`/api/webhooks/github/{connectionId}` and so on). A per-connection webhook only syncs sources that use that connection. Unknown connections get the same 401 as a bad signature. Bearer secret for the scheduled job; endpoints are closed when their secret is not configured. Outbound replies to Slack only go to `hooks.slack.com`. |
 | Public reply links | 192-bit random token, only its hash stored, rotated when the PD follows up; the page reveals nothing for a bad token and is rate limited. |
 | Browser | Security headers (no framing, no sniffing, strict transport, restricted permissions); rendered markdown never executes raw HTML; same-origin check on the chat endpoint. |
 | Audit | Sign-ins, configuration changes, ingestion, redactions, suspected injections, agent-initiated messages, approvals and tool calls are recorded. |
@@ -163,9 +172,11 @@ Long workflows run inside the request that started them (up to five minutes on V
 
 ## Testing
 
-`npm test` runs about 150 tests with models switched off, so they exercise orchestration, access control and the deterministic fallbacks:
+`npm test` runs about 210 tests with models switched off, so they exercise orchestration, access control and the deterministic fallbacks:
 
 - unit tests for connectors, metrics, templates, redaction, signatures, sessions and grounding
+- integration credentials: encryption and tampering, owner isolation through the services, the server-variable allowlist, readiness notices, each catalog connection test, per-connection webhook signatures and SMTP delivery
+- `npm run check:supabase`: row-level security and the write-only ciphertext column against the real Supabase project, with two throwaway users
 - workflow tests for tickets, escalation, clarification, threads, daily sync, reports and reflection
 - `tests/integration.test.ts`: the seeded portfolio end to end (assistant, incident, ingestion safety, learning loop, access control)
 - `tests/mcp.test.ts`: the MCP endpoint over real JSON-RPC requests

@@ -41,7 +41,7 @@ export const reportReviewer = defineAgent<ReportReviewerInput, ReportReview>({
   tier: "cheap",
   version: "1.0",
   effort: "low",
-  maxTokens: 1500,
+  maxTokens: 700,
   system: `You review a draft project report against the evidence it was written from.
 
 Flag: statements the evidence does not support (list them verbatim in unsupportedClaims), statements without citations, references that do not exist, missing template sections, leftover guidance comments or placeholders, numbers that differ from the metric evidence, blame aimed at individuals, and claims stated with more certainty than the evidence allows. Do not rewrite the report. Return verdict "revise" only when something must be fixed; "No recorded activity." is an acceptable section body.`,

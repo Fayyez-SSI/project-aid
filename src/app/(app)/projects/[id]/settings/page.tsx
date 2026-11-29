@@ -10,12 +10,17 @@ import { TemplatesEditor, type TemplateInfo } from "@/components/features/settin
 import { Callout, Tabs } from "@/components/ui";
 import { AccessError } from "@/lib/auth/access";
 import { requireActor } from "@/lib/auth/current";
+import { config } from "@/lib/config";
 import { listConnectors } from "@/lib/connectors";
+import { credentialDescriber } from "@/lib/integrations/describe";
+import { myConnectionOptions } from "@/lib/integrations/service";
 import { getProjectSettings } from "@/lib/services/queries";
 import { DEFAULT_TEMPLATES, TEMPLATE_LABELS, templatePlaceholders } from "@/lib/templates";
-import type { ReportKind } from "@/lib/types";
+import type { DeployTarget, ReportKind } from "@/lib/types";
 
 export const metadata = { title: "Project settings" };
+
+const DEPLOY_DEFAULT_ENV: Partial<Record<DeployTarget["provider"], string>> = { vercel: "VERCEL_TOKEN", github: "GITHUB_TOKEN" };
 
 const TABS = [
   { value: "details", label: "Details" },
@@ -42,11 +47,23 @@ export default async function ProjectSettingsPage({ params, searchParams }: Page
   });
   if (!data) notFound();
   const { project, people, team } = data;
+  const isAdmin = actor.role === "admin";
+  const needsConnections = tab === "details" || tab === "sources" || tab === "deployments";
+  const connections = needsConnections ? await myConnectionOptions(actor).catch(() => []) : [];
+  const describe = credentialDescriber(actor);
 
   let content: React.ReactNode;
   switch (tab) {
     case "details":
-      content = <DetailsForm projectId={project.id} initial={{ name: project.name, client: project.client, description: project.description, status: project.status, startDate: project.startDate, targetDate: project.targetDate, notifyChannel: project.notifyChannel }} />;
+      content = (
+        <DetailsForm
+          projectId={project.id}
+          initial={{ name: project.name, client: project.client, description: project.description, status: project.status, startDate: project.startDate, targetDate: project.targetDate, notifyChannel: project.notifyChannel, notifyConnectionId: project.notifyConnectionId ?? "" }}
+          connections={connections}
+          notifyCredential={project.notifyConnectionId ? await describe({ connectionId: project.notifyConnectionId, connectionOwnerId: project.notifyConnectionOwnerId }) : undefined}
+          emailReady={config.emailConfigured}
+        />
+      );
       break;
     case "features":
       content = <FeatureToggles projectId={project.id} features={project.features} />;
@@ -54,18 +71,49 @@ export default async function ProjectSettingsPage({ params, searchParams }: Page
     case "privacy":
       content = <PrivacyForm projectId={project.id} initial={project.privacy} />;
       break;
-    case "sources":
+    case "sources": {
+      const connectors = listConnectors();
+      const sources = await Promise.all(
+        project.sources.map(async (source) => ({
+          id: source.id,
+          kind: source.kind,
+          name: source.name,
+          enabled: source.enabled,
+          config: source.config,
+          connectionId: source.connectionId,
+          secretEnv: source.secretEnv,
+          credential: await describe(source, connectors.find((connector) => connector.kind === source.kind)?.defaultSecretEnv),
+          lastSyncAt: source.lastSyncAt,
+          lastSyncStatus: source.lastSyncStatus,
+          lastSyncDetail: source.lastSyncDetail,
+        })),
+      );
       content = (
         <SourcesManager
           projectId={project.id}
-          sources={project.sources.map((source) => ({ id: source.id, kind: source.kind, name: source.name, enabled: source.enabled, config: source.config, secretEnv: source.secretEnv, lastSyncAt: source.lastSyncAt, lastSyncStatus: source.lastSyncStatus, lastSyncDetail: source.lastSyncDetail }))}
-          connectors={listConnectors().map((connector) => ({ kind: connector.kind, label: connector.label, configHelp: connector.configHelp, defaultSecretEnv: connector.defaultSecretEnv }))}
+          sources={sources}
+          connectors={connectors.map((connector) => ({ kind: connector.kind, label: connector.label, configHelp: connector.configHelp, defaultSecretEnv: connector.defaultSecretEnv }))}
+          connections={connections}
+          isAdmin={isAdmin}
         />
       );
       break;
-    case "deployments":
-      content = <DeploymentsManager projectId={project.id} targets={project.deployTargets.map((target) => ({ id: target.id, environment: target.environment, provider: target.provider, config: target.config, secretEnv: target.secretEnv }))} />;
+    }
+    case "deployments": {
+      const targets = await Promise.all(
+        project.deployTargets.map(async (target) => ({
+          id: target.id,
+          environment: target.environment,
+          provider: target.provider,
+          config: target.config,
+          connectionId: target.connectionId,
+          secretEnv: target.secretEnv,
+          credential: await describe(target, DEPLOY_DEFAULT_ENV[target.provider]),
+        })),
+      );
+      content = <DeploymentsManager projectId={project.id} targets={targets} connections={connections} isAdmin={isAdmin} />;
       break;
+    }
     case "team":
       content = (
         <TeamManager

@@ -97,7 +97,7 @@ export const reportWriter = defineTextAgent<ReportWriterInput>({
   tier: "smart",
   version: "1.0",
   effort: "medium",
-  maxTokens: 6000,
+  maxTokens: 3000,
   system: `You write client-facing project reports in markdown for a project director.
 
 Fill in the template you are given, section by section.

@@ -41,6 +41,8 @@ afterAll(() => {
 it("keeps every agent prompt within its budget", async () => {
   vi.stubEnv("PROJECT_AID_LLM", "auto");
   vi.stubEnv("LITELLM_BASE_URL", "http://measure.test");
+  vi.stubEnv("LITELLM_API_KEY", "measure-key");
+  vi.stubEnv("LITELLM_CHEAP_MODEL", "cheap-model");
   vi.stubEnv("LITELLM_LOCAL_MODEL", "local-model");
   vi.stubGlobal(
     "fetch",

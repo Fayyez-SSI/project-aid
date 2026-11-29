@@ -4,17 +4,20 @@
  *
  *   npm run check:llm
  *
- * Reads credentials from the environment (.env.local is loaded if present).
- * Costs a few cents. Exits non-zero when any check fails.
+ * Reads credentials from the environment (.env.local and .env are loaded if present).
+ * Costs a fraction of a cent on a Haiku-class model. Exits non-zero when any check fails.
  */
 import fs from "node:fs";
 import { z } from "zod";
 
 for (const file of [".env.local", ".env"]) {
   if (!fs.existsSync(file)) continue;
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-    if (match && process.env[match[1]] === undefined) process.env[match[1]] = match[2].replace(/^["']|["']$/g, "");
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!match || process.env[match[1]] !== undefined) continue;
+    const raw = match[2];
+    const quoted = /^(["'])(.*)\1/.exec(raw);
+    process.env[match[1]] = quoted ? quoted[2] : raw.replace(/\s+#.*$/, "");
   }
 }
 
@@ -23,7 +26,7 @@ async function main() {
   const status = llmStatus();
   console.log(`Mode: ${status.label}. ${status.detail}\n`);
   if (status.mode === "heuristic") {
-    console.log("No model is configured, so there is nothing to check. Set ANTHROPIC_API_KEY, or LITELLM_BASE_URL for a LiteLLM gateway, and run again.");
+    console.log("No model is configured, so there is nothing to check. Set LITELLM_BASE_URL, LITELLM_API_KEY and LITELLM_CHEAP_MODEL (or ANTHROPIC_API_KEY) and run again.");
     return;
   }
   let failures = 0;
@@ -38,20 +41,27 @@ async function main() {
     }
   };
   const system = "You are a test harness. Follow the instruction exactly and briefly.";
+  const checked = new Set<string>();
   for (const tier of ["cheap", "smart"] as const) {
     const provider = pickProvider(tier);
     if (!provider) {
       console.log(`skip  ${tier} tier: no provider`);
       continue;
     }
+    const target = `${provider.name}:${provider.model(tier)}`;
+    if (checked.has(target)) {
+      console.log(`skip  ${tier} tier: same model as an earlier tier (${provider.model(tier)})`);
+      continue;
+    }
+    checked.add(target);
     const name = `${tier} (${provider.name}: ${provider.model(tier)})`;
     await check(`${name} structured output`, async () => {
-      const result = await provider.json({ tier, system, prompt: "Classify the sentence 'The deployment failed at 3am' and give a confidence.", effort: "low", maxTokens: 1000, schema: z.object({ category: z.enum(["incident", "feature", "other"]), confidence: z.number() }) });
+      const result = await provider.json({ tier, system, prompt: "Classify the sentence 'The deployment failed at 3am' and give a confidence.", effort: "low", maxTokens: 100, schema: z.object({ category: z.enum(["incident", "feature", "other"]), confidence: z.number() }) });
       return `${JSON.stringify(result.data)} on ${result.model}, ${result.usage.inputTokens}+${result.usage.outputTokens} tokens`;
     });
     await check(`${name} streamed text`, async () => {
       let chunks = 0;
-      const result = await provider.text({ tier, system, prompt: "Reply with exactly: ready", effort: "low", maxTokens: 1000, onDelta: () => void (chunks += 1) });
+      const result = await provider.text({ tier, system, prompt: "Reply with exactly: ready", effort: "low", maxTokens: 20, onDelta: () => void (chunks += 1) });
       return `"${result.text.slice(0, 40)}" in ${chunks} chunk(s)`;
     });
     if (provider.toolLoop) {
@@ -63,8 +73,8 @@ async function main() {
           system,
           prompt: "Use the lookup tool to get the status of project ATLAS, then state it in one sentence.",
           effort: "low",
-          maxTokens: 1500,
-          maxIterations: 3,
+          maxTokens: 150,
+          maxIterations: 2,
           tools: [{ name: "lookup", description: "Returns the status of a project by key.", inputSchema: z.object({ key: z.string() }), run: async () => "ATLAS is green and on track." }],
           onToolCall: () => void (calls += 1),
         });

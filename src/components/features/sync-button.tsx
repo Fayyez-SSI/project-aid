@@ -7,7 +7,7 @@ import { Button, toast } from "@/components/ui";
 import { syncNowAction } from "@/app/actions";
 
 /** Pulls new work from every connected source of the project and tells the director what arrived. */
-export function SyncButton({ projectId, variant = "secondary" }: { projectId: string; variant?: "secondary" | "primary" | "ghost" }) {
+export function SyncButton({ projectId, variant = "secondary", hint }: { projectId: string; variant?: "secondary" | "primary" | "ghost"; /** Why a sync may bring nothing real, from the project's readiness. */ hint?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -29,7 +29,7 @@ export function SyncButton({ projectId, variant = "secondary" }: { projectId: st
       toast({
         tone: sources.some((s) => s.status === "error") ? "warning" : "success",
         title: ingested === 0 ? "Sync finished: nothing new" : `Sync finished: ${ingested} new item${ingested === 1 ? "" : "s"}`,
-        description: [...lines, ...extra].join(". ") || "No sources are connected for this project.",
+        description: [...lines, ...extra, ...(hint ? [hint] : [])].join(". ") || "No sources are connected for this project.",
         duration: 9000,
       });
       router.refresh();
@@ -41,7 +41,7 @@ export function SyncButton({ projectId, variant = "secondary" }: { projectId: st
   }
 
   return (
-    <Button variant={variant} size="md" loading={busy} onClick={run} icon={busy ? undefined : <RefreshCw size={14} aria-hidden />} title="Pull the latest work from connected sources">
+    <Button variant={variant} size="md" loading={busy} onClick={run} icon={busy ? undefined : <RefreshCw size={14} aria-hidden />} title={hint ?? "Pull the latest work from connected sources"}>
       {busy ? "Syncing…" : "Sync now"}
     </Button>
   );

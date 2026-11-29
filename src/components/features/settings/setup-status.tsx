@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck, CircleDashed } from "lucide-react";
-import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
+import Link from "next/link";
+import { Badge, Callout, Card, CardBody, CardHeader } from "@/components/ui";
 import type { SetupStatus } from "@/lib/services/admin";
 
 const GROUPS: { level: "required" | "recommended" | "optional"; title: string; description: string }[] = [
@@ -11,6 +12,9 @@ const GROUPS: { level: "required" | "recommended" | "optional"; title: string; d
 export function SetupStatusPanel({ status }: { status: SetupStatus }) {
   return (
     <div className="space-y-6">
+      <Callout tone="info" title="These are server settings" action={<Link href="/integrations" className="whitespace-nowrap text-[13px] font-medium text-accent hover:underline">My integrations</Link>}>
+        GitHub, Azure DevOps, Slack and Teams are connected per person under Integrations. This page only lists what the host itself provides.
+      </Callout>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card>
           <CardBody className="space-y-1.5">
@@ -89,7 +93,7 @@ export function SetupStatusPanel({ status }: { status: SetupStatus }) {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card as="section" aria-labelledby="connectors-heading">
-          <CardHeader title={<span id="connectors-heading">Source connectors</span>} description="Whether a default credential is present on the host. Sources can also name their own variable." />
+          <CardHeader title={<span id="connectors-heading">Shared server credentials</span>} description="Optional fallbacks on the host. Most sources use the connections people add under Integrations instead." />
           <ul className="divide-y divide-line">
             {status.connectors.map((connector) => (
               <li key={connector.kind} className="flex items-center justify-between gap-3 px-4 py-2.5">
@@ -109,7 +113,7 @@ export function SetupStatusPanel({ status }: { status: SetupStatus }) {
           </ul>
         </Card>
         <Card as="section" aria-labelledby="messengers-heading">
-          <CardHeader title={<span id="messengers-heading">Messengers</span>} description="Where questions to the team can be delivered." />
+          <CardHeader title={<span id="messengers-heading">Shared delivery channels</span>} description="Server-wide fallbacks. Projects can instead send to a Slack or Teams connection of their director." />
           <ul className="divide-y divide-line">
             {status.messengers.map((messenger) => (
               <li key={messenger.channel} className="flex items-center justify-between gap-3 px-4 py-2.5">

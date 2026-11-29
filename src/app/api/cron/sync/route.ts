@@ -37,5 +37,14 @@ export async function GET(request: Request): Promise<Response> {
     }
   }
   await audit(SYSTEM_ACTOR, "cron.sync", { detail: `${results.length} project(s)` });
-  return Response.json({ ok: true, results });
+  return Response.json({ ok: true, results, supabase: await keepSupabaseAwake() });
+}
+
+/** Free Supabase projects pause after a week without database activity; one tiny query a day prevents it. */
+async function keepSupabaseAwake(): Promise<"ok" | "skipped" | "failed"> {
+  const { getSupabaseAdmin } = await import("@/lib/supabase/admin");
+  const admin = getSupabaseAdmin();
+  if (!admin) return "skipped";
+  const { error } = await admin.from("profiles").select("id", { head: true, count: "exact" }).limit(1);
+  return error ? "failed" : "ok";
 }

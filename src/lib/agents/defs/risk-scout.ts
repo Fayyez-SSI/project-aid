@@ -49,7 +49,7 @@ export const riskScout = defineAgent<AnalysisInput, RiskScouting>({
   tier: "cheap",
   version: "1.0",
   effort: "low",
-  maxTokens: 2000,
+  maxTokens: 900,
   system: `You look for delivery risks in a window of project activity and say what is coming next.
 
 Consider blocked tickets, falling or insufficient pace, failed or degraded deployments, open incidents, significant changes whose purpose is unclear, unanswered questions and approaching milestones. Report only risks the evidence supports, each with inline references like [T4] or [D1, M2]. Do not speculate, do not pad the list, and return an empty list when there is nothing to flag. Numbers such as progress and pace are given as metric evidence; quote them, never recompute them.`,

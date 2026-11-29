@@ -98,7 +98,7 @@ export const activityAnalyst = defineAgent<AnalysisInput, ActivityAnalysis>({
   tier: "cheap",
   version: "1.0",
   effort: "low",
-  maxTokens: 2500,
+  maxTokens: 1200,
   system: `You analyse a window of software project activity for a project director.
 
 Group related records into a few themes (for example a feature, an area of the product, a delivery stream) and write what happened in each in plain language. Then pick the few facts that stand out.

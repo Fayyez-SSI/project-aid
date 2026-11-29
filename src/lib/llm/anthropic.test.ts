@@ -72,6 +72,7 @@ describe("AnthropicProvider request and response handling", () => {
     calls.length = 0;
     vi.stubEnv("ANTHROPIC_API_KEY", "test-key-not-real");
     vi.stubEnv("ANTHROPIC_BASE_URL", "https://api.anthropic.test");
+    vi.stubEnv("SMART_MODEL", "claude-opus-5-5");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -111,6 +112,11 @@ describe("AnthropicProvider request and response handling", () => {
     expect(call.body.output_config).toMatchObject({ effort: "medium", format: { type: "json_schema" } });
     expect(call.body).not.toHaveProperty("temperature");
     expect(call.body).not.toHaveProperty("tool_choice");
+  });
+
+  it("runs the reasoning tier on Haiku unless SMART_MODEL is set", () => {
+    vi.stubEnv("SMART_MODEL", "");
+    expect(new AnthropicProvider().model("smart")).toBe("claude-haiku-5-5");
   });
 
   it("uses the plain endpoint for the summarising tier", async () => {
