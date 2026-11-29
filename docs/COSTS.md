@@ -1,5 +1,7 @@
 # Running cost estimate
 
+> **Budget mode is the default.** Through LiteLLM every agent, reasoning tier included, runs on `LITELLM_CHEAP_MODEL` (a Haiku-class model) unless `LITELLM_USE_SMART_MODEL=true`; the direct Anthropic route defaults both tiers to Haiku. Each agent has a small output budget (300 to 3,000 tokens, capped by `LITELLM_MAX_TOKENS`), tool loops stop after at most three lookup rounds, and evidence blocks are capped at 12k to 16k characters. The per-workflow figures below assume Opus on the reasoning tier and are therefore an upper bound; on Haiku the reasoning-tier lines cost roughly a fifth to a tenth as much.
+
 These figures are estimates, not bills. No live model was available while building, so:
 
 - **Input sizes are measured.** Every agent's real prompt was captured while running each workflow on the demo portfolio, then converted at 3.5 characters per token.
