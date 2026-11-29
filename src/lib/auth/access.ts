@@ -16,7 +16,7 @@ export class AccessError extends Error {
 export const SYSTEM_ACTOR: Actor = { id: "system", name: "Project Aid", role: "admin", via: "system", scopes: ["read", "write"] };
 
 export function actorFromPerson(person: Person, via: Actor["via"], scopes: Actor["scopes"] = ["read", "write"]): Actor {
-  return { id: person.id, name: person.name, role: person.role, via, scopes };
+  return { id: person.id, name: person.name, role: person.role, via, scopes, authUserId: person.authUserId };
 }
 
 /** Only admins and the project's directors may see a project. */

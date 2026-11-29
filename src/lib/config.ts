@@ -8,6 +8,13 @@ function env(name: string): string | undefined {
   return value && value.trim() !== "" ? value.trim() : undefined;
 }
 
+function list(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(/[,;\s]+/)
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export const config = {
   get appName() {
     return "Project Aid";
@@ -42,6 +49,48 @@ export const config = {
   },
   get cronSecret() {
     return env("CRON_SECRET");
+  },
+  /**
+   * How people sign in:
+   *  supabase - Supabase Auth (multi-user, production)
+   *  demo     - the seeded demo accounts with a shared password (local development, or PROJECT_AID_AUTH=demo)
+   *  none     - production without Supabase: nobody can sign in
+   */
+  get authMode(): "supabase" | "demo" | "none" {
+    if (this.supabaseConfigured) return "supabase";
+    if (!this.isProduction || env("PROJECT_AID_AUTH") === "demo") return "demo";
+    return "none";
+  },
+  /** Emails that are administrators. Applied on every sign-in. */
+  get adminEmails(): string[] {
+    return list(env("ADMIN_EMAILS"));
+  },
+  /** When either list is set, only these emails or domains may sign up and sign in. */
+  get allowedSignupEmails(): string[] {
+    return list(env("ALLOWED_SIGNUP_EMAILS"));
+  },
+  get allowedSignupDomains(): string[] {
+    return list(env("ALLOWED_SIGNUP_DOMAINS")).map((domain) => domain.replace(/^@/, ""));
+  },
+
+  // --- Supabase -------------------------------------------------------------
+  get supabaseUrl() {
+    return (env("NEXT_PUBLIC_SUPABASE_URL") ?? env("SUPABASE_URL"))?.replace(/\/$/, "");
+  },
+  /** Browser-safe key. The legacy anon key is accepted for older projects. */
+  get supabasePublishableKey() {
+    return env("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") ?? env("NEXT_PUBLIC_SUPABASE_ANON_KEY") ?? env("SUPABASE_PUBLISHABLE_KEY");
+  },
+  /** Server-only key that bypasses RLS. Used to read encrypted credentials for background work. */
+  get supabaseSecretKey() {
+    return env("SUPABASE_SECRET_KEY") ?? env("SUPABASE_SERVICE_ROLE_KEY");
+  },
+  get supabaseConfigured(): boolean {
+    return Boolean(this.supabaseUrl && this.supabasePublishableKey);
+  },
+  /** 32-byte key (base64) that encrypts integration credentials at rest. */
+  get credentialsKey() {
+    return env("CREDENTIALS_ENCRYPTION_KEY");
   },
 
   // --- models ---------------------------------------------------------------

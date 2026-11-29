@@ -18,8 +18,10 @@ export interface Person {
   email: string;
   title?: string;
   role: Role;
-  /** scrypt hash. Present only for people who can sign in to the portal. */
+  /** scrypt hash. Present only for people who can sign in with the demo accounts. */
   passwordHash?: string;
+  /** Supabase Auth user id, set when the person signs in with Supabase. */
+  authUserId?: string;
   /** Identities on external systems, used to attribute activity to a person. */
   handles: {
     github?: string;
@@ -68,9 +70,13 @@ export interface SourceConfig {
   config: Record<string, string>;
   /**
    * Name of the environment variable that holds the credential for this
-   * source. Secrets are never stored in the database.
+   * source (administrators only; limited to an allowlist of names).
    */
   secretEnv?: string;
+  /** The integration connection whose credentials this source uses. */
+  connectionId?: string;
+  /** Person who owns that connection. Only they may change what the source points at. */
+  connectionOwnerId?: string;
   lastSyncAt?: string;
   lastSyncStatus?: "ok" | "error" | "stubbed" | "never";
   lastSyncDetail?: string;
@@ -137,6 +143,8 @@ export interface DeployTarget {
   /** vercel: { projectId, teamId? }  github: { owner, repo, environment? }  healthcheck: { url } */
   config: Record<string, string>;
   secretEnv?: string;
+  connectionId?: string;
+  connectionOwnerId?: string;
 }
 
 export type ReportKind = "progress" | "incident" | "release_notes";
@@ -163,6 +171,9 @@ export interface Project {
   templates: Partial<Record<ReportKind, string>>;
   /** Escalation channel preference for this project. */
   notifyChannel: MessageChannel;
+  /** Slack or Teams connection used to deliver on `notifyChannel`. Email is platform-wide. */
+  notifyConnectionId?: string;
+  notifyConnectionOwnerId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -742,6 +753,27 @@ export interface Actor {
   /** How the caller authenticated. */
   via: "session" | "token" | "system";
   scopes: ("read" | "write")[];
+  /** Supabase Auth user id, when the person signs in with Supabase. */
+  authUserId?: string;
+}
+
+/**
+ * An integration connection kept in the app store. Used only when Supabase is not
+ * configured (local development); with Supabase, connections live in Postgres under RLS.
+ */
+export interface StoredConnection {
+  id: string;
+  userId: string;
+  kind: string;
+  label: string;
+  settings: Record<string, string>;
+  secretCiphertext?: string;
+  secretHints: Record<string, string>;
+  status: "untested" | "ok" | "error";
+  statusDetail?: string;
+  lastCheckedAt?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -767,6 +799,7 @@ export interface Collections {
   evals: EvalCase;
   audit: AuditEntry;
   tokens: ApiToken;
+  connections: StoredConnection;
 }
 
 export type CollectionName = keyof Collections;
@@ -790,6 +823,7 @@ export const COLLECTION_NAMES: CollectionName[] = [
   "evals",
   "audit",
   "tokens",
+  "connections",
 ];
 
 export const DEFAULT_FEATURES: FeatureFlags = {

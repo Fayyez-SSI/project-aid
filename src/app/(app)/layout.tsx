@@ -1,4 +1,4 @@
-import { logoutAction } from "@/app/actions";
+import { logoutAction } from "@/app/auth-actions";
 import { AppShell } from "@/components/shell";
 import { requireActor } from "@/lib/auth/current";
 import { llmStatus } from "@/lib/llm";

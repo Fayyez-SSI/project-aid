@@ -41,7 +41,7 @@ export interface PersonView {
 
 /** People are returned without their password hash. */
 export function toPersonView(person: Person): PersonView {
-  return { id: person.id, name: person.name, email: person.email, title: person.title, role: person.role, handles: person.handles, canSignIn: Boolean(person.passwordHash) };
+  return { id: person.id, name: person.name, email: person.email, title: person.title, role: person.role, handles: person.handles, canSignIn: person.role !== "member" && Boolean(person.passwordHash || person.authUserId) };
 }
 
 export interface AttentionItem {

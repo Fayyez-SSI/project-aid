@@ -4,6 +4,7 @@ import { SetupStatusPanel } from "@/components/features/settings/setup-status";
 import { TokensManager } from "@/components/features/settings/tokens-manager";
 import { Badge, Card, CardBody, CardHeader, EmptyState, PageHeader, Table, TBody, Td, Th, THead, Tabs, Tr } from "@/components/ui";
 import { requireActor } from "@/lib/auth/current";
+import { config } from "@/lib/config";
 import { formatDateTime } from "@/lib/format";
 import { getSetupStatus, listAudit, listTokens } from "@/lib/services/admin";
 import { listPeople } from "@/lib/services/queries";
@@ -31,7 +32,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     content = <SetupStatusPanel status={getSetupStatus()} />;
   } else if (tab === "people") {
     const people = await listPeople(actor);
-    content = <PeopleManager people={people} isAdmin={isAdmin} />;
+    content = <PeopleManager people={people} isAdmin={isAdmin} passwordSignIn={config.authMode !== "supabase"} />;
   } else if (tab === "access") {
     const [tokens, status] = [await listTokens(actor), getSetupStatus()];
     content = <TokensManager tokens={tokens} baseUrl={status.baseUrl} tools={listToolSummaries()} />;
