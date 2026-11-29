@@ -170,26 +170,30 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#self-improvement) for how each part works.
 |---|---|
 | Web portal (desktop and phone) | Implemented |
 | MCP server at `/api/mcp` (Claude, Copilot Studio, IDEs, any MCP client) | Implemented and tested |
-| Microsoft Teams: @mention the assistant (outgoing webhook) | Implemented; needs a Teams admin to register the webhook |
-| Slack: slash command | Implemented; needs a Slack app |
-| Outbound questions to the team: in-app, Teams, email, Slack | In-app works out of the box; the others need a webhook URL or API key |
+| Microsoft Teams: @mention the assistant (outgoing webhook) | Implemented; the outgoing webhook token is saved on the user's Teams connection |
+| Slack: slash command | Implemented; the signing secret is saved on the user's Slack connection |
+| Outbound questions to the team: in-app, Teams, email, Slack | In-app works out of the box; Slack and Teams use a webhook on the PD's connection; email is sent by the platform over SMTP |
 
 ## Integrations
 
-| Integration | Purpose | Status | What it needs |
+Each user connects their own accounts on the **Integrations** page: guided steps, a connection test, encrypted storage, and nothing shown back except hints. Partial setups are fine. A project uses a connection only when its owner chooses it in the project's settings. Pages that depend on a missing or broken integration show what is missing and link to the fix instead of failing.
+
+| Integration | Purpose | Status | What the user provides |
 |---|---|---|---|
-| GitHub | Commits with diffs, pull requests, issues, deployments, Actions runs; optional issue mirroring | Implemented, tested against recorded fixtures, not yet run against a live repository | `GITHUB_TOKEN` (optional for public repositories) |
-| Azure DevOps / TFS | Commits, pull requests, work items | Implemented, not yet run live | `AZURE_DEVOPS_PAT` |
-| Jira | Issues and status changes | Implemented, not yet run live | `JIRA_API_TOKEN` |
-| Microsoft Teams (read) | Channel messages | Implemented, not yet run live | `MS_GRAPH_TOKEN` from an Entra app registration |
-| Outlook | Mailbox messages | Implemented, not yet run live | `MS_GRAPH_TOKEN` |
-| Slack (read) | Channel messages | Implemented, not yet run live | `SLACK_BOT_TOKEN` |
+| GitHub | Commits with diffs, pull requests, issues, deployments, Actions runs; optional issue mirroring and real-time webhook | Implemented, tested against recorded fixtures | Fine-grained personal access token; optional webhook secret |
+| Azure DevOps / TFS | Commits, pull requests, work items | Implemented, tested against recorded fixtures | Organization (or https server URL) and a personal access token |
+| Slack | Read channels, deliver questions to a channel, slash command | Implemented, tested against recorded fixtures | Any of: bot token, incoming webhook URL, signing secret |
+| Microsoft Teams | Deliver questions to a channel, @mention the assistant; with an Entra app, read channel messages and Outlook mail | Implemented, tested against recorded fixtures | Any of: Workflows webhook URL, outgoing webhook token, Entra app (tenant id, client id, client secret; needs admin consent) |
+| Outlook | Mailbox messages | Implemented | Uses the Teams connection's Entra app (Mail.Read) |
+| Jira | Issues and status changes | Implemented | A shared server variable set by an administrator (`JIRA_API_TOKEN`) |
+| Email (sent by the platform) | Questions to the team, test email | Implemented | Administrator: `SMTP_*` (Gmail app password) or `RESEND_API_KEY` |
 | Documents | Word, Excel, CSV, Markdown, text uploads | Implemented | Nothing |
-| Deployment status | Vercel, GitHub deployments or Actions, HTTPS health checks | Implemented, tested against fixtures | `VERCEL_TOKEN` / `GITHUB_TOKEN` / a URL |
+| Deployment status | Vercel, GitHub deployments or Actions, HTTPS health checks | Implemented, tested against fixtures | A GitHub connection, `VERCEL_TOKEN` (administrator), or a public https URL |
 | Azure deployment status | - | Stub | - |
 | Anthropic API | Agent reasoning and summarising | Implemented; see the README for the verification script | `ANTHROPIC_API_KEY` |
 | Local model | Summarising proprietary code on your own hardware | Implemented | `LOCAL_LLM_BASE_URL` |
 | Upstash Redis / Vercel KV | Durable storage on serverless | Implemented | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` |
+| Supabase | Sign-in, profiles, per-user encrypted integration credentials under row-level security | Implemented | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `CREDENTIALS_ENCRYPTION_KEY` |
 | Applying fixes as pull requests | Opening a draft PR from an approved fix | Deliberately stubbed | A token with write access and a decision to allow it |
 
 ## Prioritisation
@@ -209,15 +213,15 @@ Ranked by impact for a PD against integration friction. Everything in the first 
 10. Learning loop (feedback, lessons, regression questions)
 
 **Built, needs credentials to go live**
-11. GitHub, Azure DevOps / TFS, Jira, Teams, Outlook, Slack connectors
+11. GitHub, Azure DevOps / TFS, Jira, Teams, Outlook, Slack connectors, connected per user from the Integrations page
 12. Vercel, GitHub and health-check deployment monitors
 13. Teams, Slack and email delivery; Teams and Slack chat entry points
-14. Durable storage, scheduled sync, GitHub webhook
+14. Supabase sign-in, durable storage, scheduled sync, GitHub webhook
 
 **Next**
 15. Full Teams bot with proactive messages and adaptive cards for approvals
 16. Opening draft pull requests from approved fixes, with CI status fed back into the incident
 17. Embedding-based retrieval and a relational store for large portfolios
-18. Single sign-on with Microsoft Entra ID
+18. Single sign-on with Microsoft Entra ID (through Supabase) and OAuth connect buttons instead of pasted tokens
 19. Client-facing read-only status pages
 20. Capacity planning across projects from the contribution data
