@@ -33,7 +33,7 @@ No configuration is needed. Without an API key the agents run in **heuristic mod
 cp .env.example .env.local
 ```
 
-Set `ANTHROPIC_API_KEY` in `.env.local`, restart, then confirm the live model calls work:
+Set `LITELLM_BASE_URL`, `LITELLM_API_KEY` and `LITELLM_CHEAP_MODEL` in `.env.local` (or `ANTHROPIC_API_KEY` to call Anthropic directly), restart, then confirm the live model calls work:
 
 ```bash
 npm run check:llm
@@ -41,7 +41,7 @@ npm run check:llm
 
 ### Use any model through LiteLLM
 
-To route every model call through a [LiteLLM](https://docs.litellm.ai) gateway instead of calling Anthropic directly, start a proxy with the example configuration and point the app at it:
+Every model call goes through a [LiteLLM](https://docs.litellm.ai) gateway when it is configured. To run your own proxy with the example configuration:
 
 ```bash
 pip install 'litellm[proxy]'
@@ -56,11 +56,10 @@ Then set in `.env.local`:
 ```bash
 LITELLM_BASE_URL=http://localhost:4000
 LITELLM_API_KEY=your-litellm-key
-LITELLM_SMART_MODEL=smart
 LITELLM_CHEAP_MODEL=cheap
 ```
 
-The app asks only for the names `smart` and `cheap` (and `local` for private code, if you set `LITELLM_LOCAL_MODEL`). Which vendor and model answer to each name, with what budget and fallbacks, is decided in the LiteLLM configuration. `npm run check:llm` checks whichever route is configured.
+To keep costs low, every agent (reasoning tier included) runs on `LITELLM_CHEAP_MODEL`, each agent has a small output budget, and `LITELLM_MAX_TOKENS` (default 2500) caps any single call. Set `LITELLM_USE_SMART_MODEL=true` and `LITELLM_SMART_MODEL` to put a larger model on the reasoning tier. If only some of the three variables above are set, model calls fail with a clear error rather than falling back to another API. Which vendor and model answer to each name, with what budget and fallbacks, is decided in the LiteLLM configuration. `npm run check:llm` checks whichever route is configured.
 
 Other commands:
 
@@ -85,8 +84,8 @@ npm run build
    |---|---|---|
    | `AUTH_SECRET` | Yes | Signs session cookies. Use a long random value. Without it nobody can sign in. |
    | `DEMO_PASSWORD` | Yes, for the demo | Password of the seeded demo accounts. |
-   | `ANTHROPIC_API_KEY` | Recommended | Runs the agents on Claude. Without it the app runs in heuristic mode. |
-   | `LITELLM_BASE_URL`, `LITELLM_API_KEY` | Alternative | Routes every model call through your LiteLLM gateway instead (it must be reachable from Vercel). |
+   | `LITELLM_BASE_URL`, `LITELLM_API_KEY`, `LITELLM_CHEAP_MODEL` | Recommended | Routes every model call through your LiteLLM gateway (it must be reachable from Vercel). Without a model the app runs in heuristic mode. |
+   | `ANTHROPIC_API_KEY` | Alternative | Calls Claude directly when LiteLLM is not configured. |
    | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Recommended | Durable storage. Add "Upstash for Redis" from the Vercel Marketplace; it sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`, which are also accepted. |
    | `CRON_SECRET` | Optional | Enables the daily scheduled sync defined in `vercel.json`. |
 
@@ -158,7 +157,7 @@ These were decided without you. Each is cheap to change.
 |---|---|---|
 | Deployment | Not deployed: that needs your Vercel account. | Follow "Deploy to Vercel" above. |
 | Live model calls | The direct Anthropic route is tested against a stubbed API only (no key was available). The LiteLLM route was run against a real LiteLLM proxy with a stand-in model, not a real vendor. Every call falls back to rules on failure, and the trace shows the error. | Run `npm run check:llm` with your key first. |
-| Models | `claude-opus-5-5` for reasoning, `claude-haiku-5-5` for summarising, called directly. | `SMART_MODEL`, `CHEAP_MODEL`, or put any vendor behind a LiteLLM gateway with `LITELLM_BASE_URL`. |
+| Models | One cheap model (`LITELLM_CHEAP_MODEL`, e.g. Haiku) for every agent through LiteLLM; `claude-haiku-5-5` for both tiers when called directly. | `LITELLM_USE_SMART_MODEL` with `LITELLM_SMART_MODEL`, or `SMART_MODEL` / `CHEAP_MODEL` for the direct route. |
 | Orchestration | An in-house agent runtime with workflows in code; no agent framework. | `src/lib/agents/runtime.ts`. |
 | Connectors | GitHub, Azure DevOps / TFS, Jira, Teams, Outlook, Slack, Vercel and health checks are implemented and tested against recorded responses, not against live accounts. | Add credentials and click Sync; the source's status and error detail show in project settings. |
 | Teams | Reading channel messages needs a Microsoft Graph token from an Entra app registration, which needs your tenant admin. Delivery to Teams uses an incoming webhook. Directors can @mention the assistant through an outgoing webhook. A full bot with proactive messages is on the roadmap. | See "Use it from an AI client". |
