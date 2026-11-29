@@ -52,11 +52,14 @@ export function IntegrationsManager({
   connections,
   email,
   isAdmin,
+  chatHandles,
 }: {
   integrations: IntegrationInfo[];
   connections: ConnectionView[];
   email: { configured: boolean; detail: string };
   isAdmin: boolean;
+  /** Whether the user's profile links their chat identity, which chat commands need. */
+  chatHandles: { slack: boolean; teams: boolean };
 }) {
   const { run, pending } = useAction();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -198,6 +201,12 @@ export function IntegrationsManager({
                         {connection.usedBy.length ? `Used by ${connection.usedBy.map((use) => `${use.projectName} (${use.where})`).join(", ")}.` : "Not used by any project yet: choose it in a project's settings."}
                         {connection.hiddenUses ? ` Also used by ${connection.hiddenUses} project${connection.hiddenUses === 1 ? "" : "s"} you no longer direct.` : ""}
                       </p>
+                      {connection.capabilities.includes("chat_command") && (connection.kind === "slack" || connection.kind === "teams") && !chatHandles[connection.kind] ? (
+                        <Callout tone="warning" className="mt-2">
+                          Chat commands only answer people whose {connection.kind === "slack" ? "Slack member ID" : "Teams user (Entra object id or name)"} is on their profile.{" "}
+                          {isAdmin ? "Add yours under Settings, People." : "Ask an administrator to add yours under Settings, People."}
+                        </Callout>
+                      ) : null}
                       {connection.inbound.map((entry) => (
                         <div key={entry.label} className="mt-2 rounded-md bg-surface-2 px-2.5 py-2 text-xs">
                           <p className="font-medium">{entry.label}</p>

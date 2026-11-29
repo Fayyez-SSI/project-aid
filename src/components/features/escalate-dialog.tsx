@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { escalateAction, suggestOwnersAction } from "@/app/actions";
+import { deliveryReadinessAction } from "@/app/integration-actions";
 import { CircleCheck } from "lucide-react";
 import { Button, Dialog, Field, LinkButton, Spinner, Textarea, cn, toast } from "@/components/ui";
+import type { Readiness } from "@/lib/integrations/readiness";
 import type { EscalateDialogProps } from "./contracts";
+import { IntegrationNotice } from "./integration-notice";
 
 interface Owner {
   personId: string;
@@ -27,8 +30,19 @@ function EscalateForm({ projectId, open, onClose, defaultQuestion, onSent }: Esc
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [sentId, setSentId] = useState<string | undefined>();
+  const [delivery, setDelivery] = useState<Readiness | undefined>();
   const touched = useRef(false);
   const seq = useRef(0);
+
+  useEffect(() => {
+    let live = true;
+    void deliveryReadinessAction(projectId).then((result) => {
+      if (live && result.ok) setDelivery(result.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [projectId]);
 
   // Debounced owner suggestions.
   useEffect(() => {
@@ -103,6 +117,7 @@ function EscalateForm({ projectId, open, onClose, defaultQuestion, onSent }: Esc
         </div>
       ) : (
       <div className="space-y-4">
+        <IntegrationNotice readiness={delivery} />
         <Field label="Your question" required error={error}>
           <Textarea rows={4} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Will the 3-D Secure work make the release?" />
         </Field>

@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck, CircleDashed } from "lucide-react";
-import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
+import Link from "next/link";
+import { Badge, Callout, Card, CardBody, CardHeader } from "@/components/ui";
 import type { SetupStatus } from "@/lib/services/admin";
 
 const GROUPS: { level: "required" | "recommended" | "optional"; title: string; description: string }[] = [
@@ -11,6 +12,9 @@ const GROUPS: { level: "required" | "recommended" | "optional"; title: string; d
 export function SetupStatusPanel({ status }: { status: SetupStatus }) {
   return (
     <div className="space-y-6">
+      <Callout tone="info" title="These are server settings" action={<Link href="/integrations" className="whitespace-nowrap text-[13px] font-medium text-accent hover:underline">My integrations</Link>}>
+        GitHub, Azure DevOps, Slack and Teams are connected per person under Integrations. This page only lists what the host itself provides.
+      </Callout>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card>
           <CardBody className="space-y-1.5">

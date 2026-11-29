@@ -5,6 +5,8 @@ import { AvatarStack, Badge, Card, CardBody, CardHeader, EmptyState, LinkButton,
 import { BarChart, ProgressBar } from "@/components/charts";
 import { DeployBadge, IncidentStatusBadge, PaceBadge, PriorityBadge, SeverityBadge, TicketStatusBadge } from "@/components/domain";
 import { DemoControls } from "@/components/features/demo-controls";
+import { IntegrationNotice } from "@/components/features/integration-notice";
+import { projectReadiness } from "@/lib/integrations/readiness";
 import { AccessError } from "@/lib/auth/access";
 import { requireActor } from "@/lib/auth/current";
 import { formatDate, shortDate } from "@/lib/format";
@@ -36,9 +38,11 @@ export default async function ProjectOverviewPage({ params }: PageProps<"/projec
   const milestones = [...project.milestones].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const weeks = pace.weeklyThroughput.map((value, i) => ({ label: i === pace.weeklyThroughput.length - 1 ? "Now" : `${pace.weeklyThroughput.length - 1 - i}w ago`, value }));
   const slip = Math.round(pace.slipDays);
+  const readiness = await projectReadiness(actor, id);
 
   return (
     <div className="space-y-6">
+      <IntegrationNotice readiness={readiness.activity} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card as="section" className="min-w-0 lg:col-span-2" aria-labelledby="health-title">
           <CardHeader title={<span id="health-title">Where this project stands</span>} />

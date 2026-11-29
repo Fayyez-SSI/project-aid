@@ -6,6 +6,7 @@ import { requireActorOrThrow } from "@/lib/auth/current";
 import type { SendResult } from "@/lib/connectors/types";
 import { sendTestMessage } from "@/lib/integrations/deliver";
 import * as integrations from "@/lib/integrations/service";
+import { projectReadiness, type Readiness } from "@/lib/integrations/readiness";
 import type { TestResult } from "@/lib/integrations/types";
 import * as admin from "@/lib/services/admin";
 import type { Actor } from "@/lib/types";
@@ -47,6 +48,16 @@ export async function removeConnectionAction(id: string): Promise<ActionResult<{
 
 export async function sendTestMessageAction(id: string): Promise<ActionResult<SendResult>> {
   return act((actor) => sendTestMessage(actor, id));
+}
+
+/** Whether questions in this project reach people outside the portal. */
+export async function deliveryReadinessAction(projectId: string): Promise<ActionResult<Readiness>> {
+  try {
+    const actor = await requireActorOrThrow();
+    return { ok: true, data: (await projectReadiness(actor, projectId)).delivery };
+  } catch (error) {
+    return { ok: false, error: errorMessage(error) };
+  }
 }
 
 export async function sendTestEmailAction(): Promise<ActionResult<SendResult>> {

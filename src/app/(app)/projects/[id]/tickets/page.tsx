@@ -5,6 +5,8 @@ import { NewTicketsButton } from "@/components/features/project/new-tickets-butt
 import { TicketsTable } from "@/components/features/project/tickets-table";
 import { AccessError } from "@/lib/auth/access";
 import { requireActor } from "@/lib/auth/current";
+import { IntegrationNotice } from "@/components/features/integration-notice";
+import { projectReadiness } from "@/lib/integrations/readiness";
 import { listTickets } from "@/lib/services/queries";
 import type { TicketStatus } from "@/lib/types";
 
@@ -48,9 +50,11 @@ export default async function TicketsPage({ params, searchParams }: PageProps<"/
   const overdueIds = shown.filter((t) => t.dueDate && t.dueDate < today).map((t) => t.id);
   const teamOptions = team.map((m) => ({ id: m.id, name: m.name }));
   const filtered = Boolean(q || assignee || (status !== "all" && allowed));
+  const readiness = await projectReadiness(actor, id);
 
   return (
     <div className="space-y-5">
+      {project.features.ticketing ? <IntegrationNotice readiness={readiness.ticketMirroring} /> : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-[13px] text-muted">Everything planned for this project. Change a status or an owner right in the list; open a row for the details.</p>
         {project.features.ticketing ? <NewTicketsButton projectId={id} team={teamOptions} /> : null}
