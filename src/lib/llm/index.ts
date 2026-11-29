@@ -3,7 +3,7 @@ import type { PrivacySettings, Tier } from "@/lib/types";
 import { AnthropicProvider } from "./anthropic";
 import { litellmLocalProvider, litellmProvider } from "./litellm";
 import { localProvider } from "./local";
-import type { LlmProvider } from "./types";
+import { LlmError, type LlmProvider } from "./types";
 
 export * from "./types";
 
@@ -20,7 +20,9 @@ export interface RoutingOptions {
  * deterministic heuristic path. This is the only place that decides where a
  * model call goes.
  *
- * Gateway: when LiteLLM is configured, every call goes through it; otherwise
+ * Gateway: when any LITELLM_* connection variable is set, every call goes
+ * through LiteLLM. A partial LiteLLM configuration throws instead of quietly
+ * falling back to a direct (and differently billed) API. Without LiteLLM,
  * calls go to Anthropic directly through its SDK.
  *
  * Privacy rules, whatever the gateway:
@@ -31,7 +33,8 @@ export interface RoutingOptions {
  */
 export function pickProvider(tier: Tier, options: RoutingOptions = {}): LlmProvider | null {
   if (config.llmMode === "off") return null;
-  const gateway = Boolean(config.litellmBaseUrl);
+  const gateway = config.litellmRequested;
+  if (gateway && config.litellmConfigError) throw new LlmError(config.litellmConfigError, "config");
   const localServer = Boolean(config.localLlmBaseUrl);
   if (options.handlesCode) {
     const mode = options.privacy?.codeSummaryMode ?? "cloud";
@@ -60,6 +63,9 @@ export interface LlmStatus {
 
 /** What the UI shows about how the agents are currently powered. */
 export function llmStatus(): LlmStatus {
+  if (config.llmMode !== "off" && config.litellmRequested && config.litellmConfigError) {
+    return { mode: "heuristic", label: "LiteLLM misconfigured", smartModel: null, cheapModel: null, localModel: null, detail: `${config.litellmConfigError} Model calls fail until this is fixed.` };
+  }
   const smart = pickProvider("smart");
   const cheap = pickProvider("cheap");
   const privateCode = pickProvider("cheap", { handlesCode: true, privacy: { codeSummaryMode: "local", storeRawCode: false, redactSecrets: true } });
@@ -74,7 +80,7 @@ export function llmStatus(): LlmStatus {
       detail:
         config.llmMode === "off"
           ? "Models are switched off (PROJECT_AID_LLM=off). Agents use deterministic rules."
-          : "No model credential is configured. Agents use deterministic rules. Set ANTHROPIC_API_KEY, or LITELLM_BASE_URL to use a LiteLLM gateway, to enable live reasoning.",
+          : "No model credential is configured. Agents use deterministic rules. Set LITELLM_BASE_URL, LITELLM_API_KEY and LITELLM_CHEAP_MODEL (or ANTHROPIC_API_KEY) to enable live reasoning.",
     };
   }
   const via = smart?.name === "litellm" || cheap?.name === "litellm" ? " through LiteLLM" : "";

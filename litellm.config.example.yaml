@@ -6,11 +6,12 @@
 # Then point Project Aid at it:
 #   LITELLM_BASE_URL=http://localhost:4000
 #   LITELLM_API_KEY=<the master key below, or a virtual key>
+#   LITELLM_CHEAP_MODEL=cheap          # every agent runs on this by default
+#   LITELLM_USE_SMART_MODEL=true       # optional: reasoning tier on "smart" (costs more)
 #   LITELLM_SMART_MODEL=smart
-#   LITELLM_CHEAP_MODEL=cheap
-#   LITELLM_LOCAL_MODEL=local        # optional: private code stays on your hardware
+#   LITELLM_LOCAL_MODEL=local          # optional: private code stays on your hardware
 #
-# Project Aid only ever asks for the names "smart", "cheap" and "local".
+# Project Aid only ever asks for the names "cheap", and "smart" / "local" when enabled.
 # Which vendor and model answer to each name is decided here, so you can swap
 # models, add fallbacks and set budgets without changing the application.
 

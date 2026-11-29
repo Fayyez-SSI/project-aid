@@ -72,7 +72,7 @@ export const reflector = defineAgent<ReflectorInput, Reflection>({
   tier: "smart",
   version: "1.0",
   effort: "medium",
-  maxTokens: 3000,
+  maxTokens: 1000,
   system: `You improve a multi-agent project assistant by learning from director feedback.
 
 For each feedback item you see what it was about, the rating, the director's comment, and which agents ran. Decide whether it reveals a pattern an agent could act on, and if so write a lesson: an imperative instruction of one or two sentences that, had the agent followed it, would have prevented the issue.

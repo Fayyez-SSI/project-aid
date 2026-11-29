@@ -148,7 +148,7 @@ export const summarizer = defineAgent<SummarizerInput, Summary>({
   tier: "cheap",
   version: "1.0",
   effort: "low",
-  maxTokens: 1500,
+  maxTokens: 500,
   handlesCode: true,
   system: `You summarise software project activity for a project director who is not reading the code.
 

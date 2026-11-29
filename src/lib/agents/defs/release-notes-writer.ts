@@ -44,7 +44,7 @@ export const releaseNotesWriter = defineAgent<AnalysisInput, ReleaseNotes>({
   tier: "cheap",
   version: "1.0",
   effort: "low",
-  maxTokens: 2500,
+  maxTokens: 1000,
   system: `You write short release-note cards from project activity.
 
 Only include changes that users or the client would notice, or that are notable for the team (security, major fixes, significant features). Skip refactors, chores, tests and routine work unless they change behaviour. Write for a client: plain language, what changed and who benefits, no internal jargon, no code. Each card must name the event references it is based on; never write a card without evidence. Return no cards when nothing qualifies.`,

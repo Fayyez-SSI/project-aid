@@ -22,9 +22,13 @@ export interface OpenAICompatibleOptions {
   apiKey(): string | undefined;
   model(tier: Tier): string;
   /** Sampling temperature; omitted when undefined (several current models reject it). */
-  temperature?: number;
+  temperature?: number | (() => number | undefined);
   /** Floors for max_tokens. Thinking models share this budget with their reasoning. */
   minTokens: { json: number; text: number };
+  /** Ceiling for max_tokens. When set, an agent's own maxTokens is its budget rather than a floor. */
+  maxTokens?: () => number;
+  /** Upper bound on tool-calling rounds per loop, whatever the agent asks for. */
+  maxToolRounds?: number;
   /** Send OpenAI-style `reasoning_effort` (LiteLLM maps it per vendor). */
   sendReasoningEffort?: boolean;
   /** Whether the server supports tool calling. */
@@ -60,6 +64,31 @@ interface StreamChunk {
 interface Completed {
   body: ChatCompletion;
   costUsd?: number;
+}
+
+const MAX_TOOL_RESULT_CHARS = 4000;
+
+/**
+ * Rewrites tool turns as plain text for the closing call, which is sent
+ * without tools: some gateways (LiteLLM in front of Bedrock, for one) reject
+ * tool history in a request that defines no tools.
+ */
+function withoutToolTurns(messages: ChatMessage[]): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  const appendUser = (text: string) => {
+    const last = out.at(-1);
+    if (last?.role === "user") last.content = `${last.content ?? ""}\n\n${text}`;
+    else out.push({ role: "user", content: text });
+  };
+  for (const message of messages) {
+    if (message.role === "tool") appendUser(`Lookup result:\n${message.content ?? ""}`);
+    else if (message.tool_calls?.length) {
+      const calls = message.tool_calls.map((call) => `${call.function.name}(${call.function.arguments})`).join("; ");
+      out.push({ role: "assistant", content: `${message.content ? `${message.content}\n` : ""}Looked up: ${calls}` });
+    } else out.push({ role: message.role, content: message.content });
+  }
+  appendUser("No more lookups are available. Write your findings now from what you have.");
+  return out;
 }
 
 function stripFences(text: string): string {
@@ -103,18 +132,27 @@ export class OpenAICompatibleProvider implements LlmProvider {
     }
     if (response.ok) return response;
     // Error bodies can echo request content; keep only a short, single-line reason.
-    const detail = (await response.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
-    if (response.status === 401 || response.status === 403) throw new LlmError(`The ${this.name} credential was rejected.`, "auth");
+    const key = this.options.apiKey();
+    const body = (await response.text().catch(() => "")).replace(/\s+/g, " ");
+    const detail = (key ? body.split(key).join("[key]") : body).slice(0, 200);
+    // A gateway also answers 403 when the key may not use the requested model; keep its reason.
+    if (response.status === 401 || response.status === 403) throw new LlmError(`The ${this.name} credential was rejected (${response.status}): ${detail}`, "auth");
     if (response.status === 429) throw new LlmError(`Rate limited by ${this.name}.`, "rate_limited");
     if (response.status === 400 || response.status === 404 || response.status === 422) throw new LlmError(`${this.name} rejected the request (${response.status}): ${detail}`, "bad_request");
     throw new LlmError(`${this.name} returned ${response.status}: ${detail}`, "unavailable");
   }
 
+  private ceiling(): number {
+    return this.options.maxTokens?.() ?? Number.POSITIVE_INFINITY;
+  }
+
   private common(tier: Tier, request: { effort?: string; maxTokens?: number }, floor: number): Record<string, unknown> {
+    const temperature = typeof this.options.temperature === "function" ? this.options.temperature() : this.options.temperature;
+    const wanted = Math.max(request.maxTokens ?? 0, floor);
     return {
       model: this.model(tier),
-      max_tokens: Math.max(request.maxTokens ?? 0, floor),
-      ...(this.options.temperature !== undefined ? { temperature: this.options.temperature } : {}),
+      max_tokens: Math.min(wanted, this.ceiling()),
+      ...(temperature !== undefined ? { temperature } : {}),
       ...(this.options.sendReasoningEffort && request.effort ? { reasoning_effort: request.effort } : {}),
     };
   }
@@ -140,6 +178,7 @@ export class OpenAICompatibleProvider implements LlmProvider {
     let issue = "";
     // One repair attempt: smaller models sometimes miss a field the first time.
     for (let attempt = 0; attempt < 2; attempt++) {
+      const budget = base.max_tokens as number;
       const strict = !this.noJsonSchema.has(model);
       const system = strict ? request.system : `${request.system}\n\nReply with one JSON object only, no prose and no code fences. It must validate against this JSON Schema:\n${schemaText}`;
       const body = {
@@ -164,14 +203,21 @@ export class OpenAICompatibleProvider implements LlmProvider {
       }
       const choice = completed.body.choices?.[0];
       if (choice?.finish_reason === "content_filter") throw new LlmError("The model declined this request.", "refusal");
+      if (choice?.finish_reason === "length") {
+        // Repeating the same budget would be cut off again: retry once with more room, or give up.
+        const larger = Math.min(budget * 2, this.ceiling());
+        if (attempt > 0 || larger <= budget) throw new LlmError("The model ran out of output tokens.", "truncated");
+        base.max_tokens = larger;
+        continue;
+      }
       const content = choice?.message?.content?.trim();
-      if (!content) throw new LlmError(choice?.finish_reason === "length" ? "The model ran out of output tokens." : "The model returned an empty answer.", choice?.finish_reason === "length" ? "truncated" : "invalid_output");
+      if (!content) throw new LlmError("The model returned an empty answer.", "invalid_output");
       try {
         const parsed = request.schema.safeParse(JSON.parse(stripFences(content)) as unknown);
         if (parsed.success) return { data: parsed.data, ...this.meta(request.tier, completed) };
         issue = parsed.error.issues.slice(0, 5).map((entry) => `${entry.path.join(".") || "root"}: ${entry.message}`).join("; ");
       } catch {
-        issue = choice?.finish_reason === "length" ? "the reply was cut off" : "the reply was not valid JSON";
+        issue = "the reply was not valid JSON";
       }
       prompt = `${request.prompt}\n\nYour previous reply was rejected (${issue}). Reply again with a corrected JSON object.`;
     }
@@ -257,11 +303,11 @@ export class OpenAICompatibleProvider implements LlmProvider {
     let costUsd = 0;
     let costKnown = false;
     let served = this.model(request.tier);
-    const rounds = request.maxIterations ?? 6;
+    const rounds = Math.min(request.maxIterations ?? 3, this.options.maxToolRounds ?? 6);
     for (let round = 0; round <= rounds; round++) {
       // On the last permitted round the tools are withheld, so the model has to conclude.
       const final = round === rounds;
-      const completed = await this.complete({ ...base, messages, ...(final ? {} : { tools, tool_choice: "auto" }) });
+      const completed = await this.complete({ ...base, ...(final ? { messages: withoutToolTurns(messages) } : { messages, tools, tool_choice: "auto" }) });
       inputTokens += completed.body.usage?.prompt_tokens ?? 0;
       outputTokens += completed.body.usage?.completion_tokens ?? 0;
       if (completed.costUsd !== undefined) {
@@ -294,7 +340,8 @@ export class OpenAICompatibleProvider implements LlmProvider {
           result = `Tool error: ${error instanceof Error ? error.message : "unknown error"}`;
         }
         request.onToolCall?.({ name: call.function.name, input, ok });
-        messages.push({ role: "tool", tool_call_id: call.id, content: result });
+        // Every later round re-sends the whole history, so each result is kept short.
+        messages.push({ role: "tool", tool_call_id: call.id, content: result.length > MAX_TOOL_RESULT_CHARS ? `${result.slice(0, MAX_TOOL_RESULT_CHARS)}\n[truncated]` : result });
       }
     }
     throw new LlmError("The investigating agent did not finish.", "invalid_output");

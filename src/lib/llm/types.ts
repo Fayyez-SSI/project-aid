@@ -54,7 +54,7 @@ export interface LlmProvider {
 export class LlmError extends Error {
   constructor(
     message: string,
-    readonly kind: "refusal" | "truncated" | "invalid_output" | "rate_limited" | "auth" | "unavailable" | "bad_request" | "unknown",
+    readonly kind: "refusal" | "truncated" | "invalid_output" | "rate_limited" | "auth" | "unavailable" | "bad_request" | "config" | "unknown",
   ) {
     super(message);
     this.name = "LlmError";

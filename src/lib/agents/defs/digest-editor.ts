@@ -58,7 +58,7 @@ export const digestEditor = defineAgent<DigestEditorInput, DigestDraft>({
   tier: "smart",
   version: "1.0",
   effort: "medium",
-  maxTokens: 3000,
+  maxTokens: 1200,
   system: `You are the editor of a daily project digest read by a project director.
 
 You receive three drafts (themes and highlights, release-note cards, risks and next steps) plus the underlying evidence. Merge them into one concise digest that leads with what the director needs to know today: first anything that needs a decision or attention, then what moved.

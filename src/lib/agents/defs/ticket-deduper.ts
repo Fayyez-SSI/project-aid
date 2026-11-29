@@ -67,7 +67,7 @@ export const ticketDeduper = defineAgent<DeduperInput, DeduperOutput>({
   tier: "cheap",
   version: "1.0",
   effort: "low",
-  maxTokens: 1500,
+  maxTokens: 600,
   system: `You compare new ticket drafts with existing open tickets of the same project and decide whether a draft is a duplicate.
 
 A draft is a duplicate only when an existing ticket asks for the same outcome. Related but different work is not a duplicate. When unsure, answer null. Only use keys from the candidate list shown for that draft. Return one result per draft index.`,

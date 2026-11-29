@@ -80,6 +80,19 @@ describe("structured output", () => {
     expect((calls[2].body.response_format as { type: string }).type).toBe("json_object");
   });
 
+  it("treats the agent's budget as the limit under a ceiling, and retries a cut-off reply once with more room", async () => {
+    respond = (_body, index) => completion({ content: index === 0 ? '{"category":"a"' : '{"category":"a","score":1}' }, index === 0 ? { choices: [{ index: 0, message: { role: "assistant", content: '{"category":"a"' }, finish_reason: "length" }] } : {});
+    const capped = provider({ minTokens: { json: 256, text: 256 }, maxTokens: () => 1000, temperature: () => 0.2 });
+    expect((await capped.json({ tier: "cheap", system: "s", prompt: "p", schema, maxTokens: 300 })).data.score).toBe(1);
+    expect(calls.map((call) => call.body.max_tokens)).toEqual([300, 600]);
+    expect(calls[0].body.temperature).toBe(0.2);
+    calls.length = 0;
+    respond = () => completion({ content: "x" }, { choices: [{ index: 0, message: { role: "assistant", content: "x" }, finish_reason: "length" }] });
+    await expect(capped.json({ tier: "cheap", system: "s", prompt: "p", schema, maxTokens: 5000 })).rejects.toMatchObject({ kind: "truncated" });
+    // Already at the ceiling: no second, equally doomed call.
+    expect(calls.map((call) => call.body.max_tokens)).toEqual([1000]);
+  });
+
   it("gives the model one chance to repair an invalid reply", async () => {
     respond = (_body, index) => completion({ content: index === 0 ? '{"category":"zzz"}' : '{"category":"a","score":2}' });
     const result = await provider().json({ tier: "cheap", system: "sys", prompt: "task", schema });
@@ -154,28 +167,48 @@ describe("tool loop", () => {
     expect(result.text).toBe("Final answer.");
     expect(calls).toHaveLength(3);
     expect(calls[2].body).not.toHaveProperty("tools");
+    // Tool turns are rewritten as text: gateways reject tool history without tool definitions.
+    const closing = calls[2].body.messages as { role: string; content: string; tool_calls?: unknown }[];
+    expect(closing.some((message) => message.role === "tool" || message.tool_calls)).toBe(false);
+    expect(closing.at(-1)).toMatchObject({ role: "user" });
+    expect(closing.at(-1)?.content).toContain("Lookup result:");
   });
 });
 
 describe("routing", () => {
   const privacy = (codeSummaryMode: "cloud" | "local" | "metadata-only") => ({ ...DEFAULT_PRIVACY, codeSummaryMode });
 
-  it("sends every call through LiteLLM when the gateway is configured", () => {
+  const gateway = () => {
     vi.stubEnv("PROJECT_AID_LLM", "auto");
-    vi.stubEnv("ANTHROPIC_API_KEY", "set-but-unused");
     vi.stubEnv("LITELLM_BASE_URL", "http://gateway.test");
+    vi.stubEnv("LITELLM_API_KEY", "sk-gateway-key");
+    vi.stubEnv("LITELLM_CHEAP_MODEL", "Claude-haiku");
+  };
+
+  it("sends every call through LiteLLM on the cheap model when the gateway is configured", () => {
+    gateway();
+    vi.stubEnv("ANTHROPIC_API_KEY", "set-but-unused");
     vi.stubEnv("LITELLM_SMART_MODEL", "azure/gpt-5");
     expect(pickProvider("smart")?.name).toBe("litellm");
     expect(pickProvider("cheap")?.name).toBe("litellm");
-    expect(pickProvider("smart")?.model("smart")).toBe("azure/gpt-5");
-    expect(pickProvider("cheap")?.model("cheap")).toBe("anthropic/claude-haiku-5-5");
+    expect(pickProvider("smart")?.model("smart")).toBe("Claude-haiku");
+    expect(pickProvider("cheap")?.model("cheap")).toBe("Claude-haiku");
     expect(pickProvider("cheap", { handlesCode: true, privacy: privacy("cloud") })?.name).toBe("litellm");
     expect(llmStatus().label).toBe("Live AI (LiteLLM)");
+    vi.stubEnv("LITELLM_USE_SMART_MODEL", "true");
+    expect(pickProvider("smart")?.model("smart")).toBe("azure/gpt-5");
+  });
+
+  it("fails loudly on a partial gateway configuration instead of using another API", () => {
+    gateway();
+    vi.stubEnv("ANTHROPIC_API_KEY", "set");
+    vi.stubEnv("LITELLM_CHEAP_MODEL", "");
+    expect(() => pickProvider("cheap")).toThrow(/LITELLM_CHEAP_MODEL/);
+    expect(llmStatus()).toMatchObject({ mode: "heuristic", label: "LiteLLM misconfigured" });
   });
 
   it("keeps private code off cloud models whatever the gateway", () => {
-    vi.stubEnv("PROJECT_AID_LLM", "auto");
-    vi.stubEnv("LITELLM_BASE_URL", "http://gateway.test");
+    gateway();
     expect(pickProvider("cheap", { handlesCode: true, privacy: privacy("metadata-only") })).toBeNull();
     // "local" mode with no local model anywhere: rules only, never the gateway's cloud model.
     expect(pickProvider("cheap", { handlesCode: true, privacy: privacy("local") })).toBeNull();
@@ -188,6 +221,8 @@ describe("routing", () => {
   it("uses Anthropic directly without a gateway, and nothing when switched off", () => {
     vi.stubEnv("PROJECT_AID_LLM", "auto");
     vi.stubEnv("LITELLM_BASE_URL", "");
+    vi.stubEnv("LITELLM_API_KEY", "");
+    vi.stubEnv("LITELLM_CHEAP_MODEL", "");
     vi.stubEnv("ANTHROPIC_API_KEY", "set");
     expect(pickProvider("smart")?.name).toBe("anthropic");
     vi.stubEnv("PROJECT_AID_LLM", "off");

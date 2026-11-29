@@ -230,7 +230,7 @@ export class EvidenceBag {
   }
 
   /** Renders the evidence for a prompt, wrapped as untrusted data. */
-  render(label = "evidence", maxChars = 24_000): string {
+  render(label = "evidence", maxChars = 16_000): string {
     if (this.items.length === 0) return wrapUntrusted(label, "(no records found)");
     const lines = this.items.map((item) => {
       const when = item.occurredAt ? isoDate(item.occurredAt) : "";

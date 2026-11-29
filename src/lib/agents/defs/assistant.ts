@@ -85,7 +85,7 @@ export const router = defineAgent<RouterInput, Route>({
   tier: "cheap",
   version: "1.0",
   effort: "low",
-  maxTokens: 800,
+  maxTokens: 300,
   system: `You route questions from a project director to the right project specialists. You do not answer the question.
 
 Choose projects only from the list provided, by their key. If the question is clearly about the whole portfolio, or names no project and no current project is set, return an empty projectKeys list. If a current project is set and the question names no other project, use the current project. Resolve follow-up questions ("and what about staging?") using the conversation so far. Choose people only from the provided names.`,
@@ -95,7 +95,7 @@ Choose projects only from the list provided, by their key. If the question is cl
       `Projects: ${input.projects.map((p) => `${p.key} = ${p.name} (client ${p.client})`).join("; ")}`,
       `Current project: ${input.projects.find((p) => p.id === input.currentProjectId)?.key ?? "none (portfolio view)"}`,
       `Team members: ${input.people.join(", ") || "none"}`,
-      input.history.length ? `Conversation so far:\n${input.history.slice(-6).map((m) => `${m.role}: ${truncate(m.content, 300)}`).join("\n")}` : "",
+      input.history.length ? `Conversation so far:\n${input.history.slice(-4).map((m) => `${m.role}: ${truncate(m.content, 300)}`).join("\n")}` : "",
       wrapUntrusted("question", input.question, 4000),
     ]
       .filter(Boolean)
@@ -131,20 +131,20 @@ export const researcher = defineToolAgent<ResearcherInput>({
   title: "Research one project",
   description: "A per-project specialist. Reads the evidence already gathered, looks up anything missing with read-only tools, and reports findings with references.",
   tier: "cheap",
-  version: "1.0",
+  version: "1.1",
   effort: "low",
-  maxTokens: 2500,
-  maxIterations: 5,
+  maxTokens: 700,
+  maxIterations: 3,
   system: `You are the specialist for one software project. A project director asked a question; your job is to find what the project record says about it and report findings to the writer who will answer.
 
-Start from the evidence provided. Use the tools only when something needed to answer is missing; two or three lookups are normally enough. Report 3 to 8 short findings as bullet points. Every finding must cite the references it rests on, like [E3] or [T2, D1], using only references that appear in the evidence or in tool results. If the record does not answer part of the question, say exactly what is missing instead of guessing. Do not write the final answer and do not give advice.`,
+Start from the evidence provided. Use the tools only when something needed to answer is missing; one or two lookups are normally enough, and none when the evidence already answers it. Report 3 to 8 short findings as bullet points, under 150 words in total. Every finding must cite the references it rests on, like [E3] or [T2, D1], using only references that appear in the evidence or in tool results. If the record does not answer part of the question, say exactly what is missing instead of guessing. Do not write the final answer and do not give advice.`,
   tools: (input) => input.tools,
   prompt(input) {
     return [
       `Project: ${input.projectName}`,
       `Kind of question: ${input.intent}; look back ${input.timeframeDays} days.`,
       wrapUntrusted("question", input.question, 4000),
-      wrapUntrusted("evidence", evidenceLines(input.evidence) || "(nothing gathered yet)", 20_000),
+      wrapUntrusted("evidence", evidenceLines(input.evidence) || "(nothing gathered yet)", 12_000),
     ].join("\n\n");
   },
   fallback(input) {
@@ -193,13 +193,13 @@ export const composer = defineTextAgent<ComposerInput>({
   title: "Write the answer",
   description: "Turns the specialists' findings into one short, cited answer for the director.",
   tier: "smart",
-  version: "1.0",
+  version: "1.1",
   effort: "medium",
-  maxTokens: 4000,
+  maxTokens: 1200,
   system: `You are the personal chief of staff of a project director at a software company. The director runs several client projects at once and reads your answers between meetings, often on a phone.
 
 How to answer:
-- Lead with the direct answer in one or two sentences, then the few facts that support it. Stop when the question is answered.
+- Lead with the direct answer in one or two sentences, then the few facts that support it. Stop when the question is answered. Stay under 200 words for one project and about 120 words per project otherwise.
 - Use only the findings and evidence provided. Every factual statement carries the reference it rests on, like [E3] or [T2, D1]. Never use a reference that is not in the evidence. Figures such as progress, pace and counts come only from metric evidence.
 - If the evidence does not cover something, say so plainly and say who on the team would know. Never fill a gap with a guess.
 - When several projects are involved, give each a short labelled section, worst news first.
@@ -209,7 +209,7 @@ How to answer:
   prompt(input) {
     return [
       `Today is ${input.today}. You are answering ${input.directorName}.`,
-      input.history.length ? `Conversation so far:\n${input.history.slice(-6).map((m) => `${m.role}: ${truncate(m.content, 400)}`).join("\n")}` : "",
+      input.history.length ? `Conversation so far:\n${input.history.slice(-4).map((m) => `${m.role}: ${truncate(m.content, 400)}`).join("\n")}` : "",
       wrapUntrusted("question", input.question, 4000),
       input.briefs.length ? `Rule-computed status (these are facts; cite the reference given):\n${input.briefs.map((b) => `- ${b.name}: health ${b.health}. ${b.paceLine} Reasons: ${b.reasons.join("; ")} [${b.metricRef}]`).join("\n")}` : "",
       `Findings from the project specialists:\n${input.findings.map((f) => `## ${f.projectName}\n${f.text}`).join("\n\n")}`,
@@ -315,7 +315,7 @@ export const verifier = defineAgent<VerifierInput, z.infer<typeof VerifySchema>>
   tier: "cheap",
   version: "1.0",
   effort: "low",
-  maxTokens: 1200,
+  maxTokens: 500,
   system: `You are a fact checker. You receive an answer written for a project director and the evidence it was written from. For each factual claim, check that the cited evidence actually says it. Flag claims that go beyond the evidence, misstate a date, person, number or status, or cite evidence that says something else. Statements that openly say information is missing are fine. Judge only against the evidence provided, not your own knowledge.`,
   schema: VerifySchema,
   prompt(input) {

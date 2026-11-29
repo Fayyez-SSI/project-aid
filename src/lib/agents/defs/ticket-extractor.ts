@@ -187,7 +187,7 @@ export const ticketExtractor = defineAgent<TicketExtractorInput, TicketExtractio
   tier: "smart",
   version: "1.0",
   effort: "medium",
-  maxTokens: 4000,
+  maxTokens: 2000,
   system: `You turn a message a project director received or wrote into ticket drafts for a software project.
 
 Rules:
