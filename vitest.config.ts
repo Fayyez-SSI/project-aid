@@ -7,6 +7,6 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
     testTimeout: 30_000,
-    env: { PROJECT_AID_STORE: "memory", PROJECT_AID_DATA_DIR: "", PROJECT_AID_LLM: "off" },
+    env: { PROJECT_AID_STORE: "memory", PROJECT_AID_DATA_DIR: "", PROJECT_AID_LLM: "off", NEXT_PUBLIC_SUPABASE_URL: "", SUPABASE_URL: "", SMTP_HOST: "" },
   },
 });
