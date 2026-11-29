@@ -89,7 +89,7 @@ export function SetupStatusPanel({ status }: { status: SetupStatus }) {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card as="section" aria-labelledby="connectors-heading">
-          <CardHeader title={<span id="connectors-heading">Source connectors</span>} description="Whether a default credential is present on the host. Sources can also name their own variable." />
+          <CardHeader title={<span id="connectors-heading">Shared server credentials</span>} description="Optional fallbacks on the host. Most sources use the connections people add under Integrations instead." />
           <ul className="divide-y divide-line">
             {status.connectors.map((connector) => (
               <li key={connector.kind} className="flex items-center justify-between gap-3 px-4 py-2.5">
@@ -109,7 +109,7 @@ export function SetupStatusPanel({ status }: { status: SetupStatus }) {
           </ul>
         </Card>
         <Card as="section" aria-labelledby="messengers-heading">
-          <CardHeader title={<span id="messengers-heading">Messengers</span>} description="Where questions to the team can be delivered." />
+          <CardHeader title={<span id="messengers-heading">Shared delivery channels</span>} description="Server-wide fallbacks. Projects can instead send to a Slack or Teams connection of their director." />
           <ul className="divide-y divide-line">
             {status.messengers.map((messenger) => (
               <li key={messenger.channel} className="flex items-center justify-between gap-3 px-4 py-2.5">

@@ -29,7 +29,7 @@ describe("messengers", () => {
 
   it("prefers the project's connection webhook over the host variable", async () => {
     vi.stubEnv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/HOST");
-    const fetchMock = vi.fn(async () => new Response("ok"));
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response("ok"));
     vi.stubGlobal("fetch", fetchMock);
     await slackMessenger.send({ ...message, webhookUrl: "https://hooks.slack.com/services/MINE" });
     expect(String(fetchMock.mock.calls[0][0])).toBe("https://hooks.slack.com/services/MINE");

@@ -19,7 +19,7 @@ export default async function IntegrationsPage() {
     loadError = errorMessage(error);
   }
   // Plain data only: the catalog's test functions stay on the server.
-  const integrations: IntegrationInfo[] = INTEGRATIONS.map((def) => ({
+  const integrations: IntegrationInfo[] = Object.values(INTEGRATIONS).map((def) => ({
     kind: def.kind,
     label: def.label,
     description: def.description,
