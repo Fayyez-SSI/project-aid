@@ -99,7 +99,7 @@ export class OpenAICompatibleProvider implements LlmProvider {
   /** Models that rejected strict JSON schema output; they get JSON mode plus the schema in the prompt. */
   private readonly noJsonSchema = new Set<string>();
 
-  constructor(private readonly options: OpenAICompatibleOptions) {}
+  constructor(private readonly options: OpenAICompatibleOptions) { }
 
   get name(): string {
     return this.options.name;
@@ -133,8 +133,8 @@ export class OpenAICompatibleProvider implements LlmProvider {
     if (response.ok) return response;
     // Error bodies can echo request content; keep only a short, single-line reason.
     const key = this.options.apiKey();
-    const body = (await response.text().catch(() => "")).replace(/\s+/g, " ");
-    const detail = (key ? body.split(key).join("[key]") : body).slice(0, 200);
+    const reply = (await response.text().catch(() => "")).replace(/\s+/g, " ");
+    const detail = (key ? reply.split(key).join("[key]") : reply).slice(0, 200);
     // A gateway also answers 403 when the key may not use the requested model; keep its reason.
     if (response.status === 401 || response.status === 403) throw new LlmError(`The ${this.name} credential was rejected (${response.status}): ${detail}`, "auth");
     if (response.status === 429) throw new LlmError(`Rate limited by ${this.name}.`, "rate_limited");
@@ -273,7 +273,7 @@ export class OpenAICompatibleProvider implements LlmProvider {
       }
     };
     try {
-      for (;;) {
+      for (; ;) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
