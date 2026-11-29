@@ -6,23 +6,14 @@ import { aadFor, decryptSecrets } from "./crypto";
 import { getGraphToken } from "./msgraph";
 import { getConnectionRepo } from "./repo";
 import { isAllowedWebhookUrl } from "./urls";
-import type { IntegrationKind, ResolvedConnection } from "./types";
+import type { ResolvedConnection } from "./types";
 
 /**
  * Server-side credential resolution for sync, delivery, cron and webhooks.
  * Nothing here is ever returned to the browser.
  */
 
-/** Which integration supplies the credential of each source kind. */
-export const SOURCE_INTEGRATION: Partial<Record<SourceKind, IntegrationKind>> = {
-  github: "github",
-  "azure-devops": "azure_devops",
-  slack: "slack",
-  teams: "teams",
-  outlook: "teams",
-};
-
-export const DEPLOY_INTEGRATION: Partial<Record<DeployTarget["provider"], IntegrationKind>> = { github: "github" };
+export { DEPLOY_INTEGRATION, SOURCE_INTEGRATION } from "./kinds";
 
 // --- host environment variables (administrators only) -----------------------------
 

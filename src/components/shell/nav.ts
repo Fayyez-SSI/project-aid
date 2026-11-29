@@ -1,4 +1,4 @@
-import { Activity, GraduationCap, Inbox, LayoutDashboard, MessageSquare, Settings, Siren, type LucideIcon } from "lucide-react";
+import { Activity, GraduationCap, Inbox, LayoutDashboard, MessageSquare, Plug, Settings, Siren, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   label: string;
@@ -16,5 +16,6 @@ export const PRIMARY_NAV: NavItem[] = [
   { label: "Incidents", href: "/incidents", icon: Siren, count: "incidents" },
   { label: "Agent runs", href: "/runs", icon: Activity },
   { label: "Learning", href: "/learning", icon: GraduationCap },
+  { label: "Integrations", href: "/integrations", icon: Plug },
   { label: "Settings", href: "/settings", icon: Settings },
 ];

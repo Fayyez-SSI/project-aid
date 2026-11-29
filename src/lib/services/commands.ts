@@ -184,8 +184,11 @@ async function chooseCredential(actor: Actor, existing: CredentialHolder | undef
   const connectionId = clean(input.connectionId, 80);
   if (connectionId) {
     if (!integration) throw new Error("This kind cannot use an integration connection.");
-    if (existing?.connectionId === connectionId && existing.connectionOwnerId && existing.connectionOwnerId !== actor.id) {
-      if (JSON.stringify(existing.config) !== JSON.stringify(config)) throw new Error("This uses another person's connection, so only they can change its settings. Choose one of your own connections to change them.");
+    if (existing?.connectionId === connectionId && existing.connectionOwnerId) {
+      const changed = JSON.stringify(existing.config) !== JSON.stringify(config);
+      if (changed && existing.connectionOwnerId !== actor.id) throw new Error("This uses another person's connection, so only they can change its settings. Choose one of your own connections to change them.");
+      // Unchanged (renaming, pausing) keeps it even if the connection has since been removed.
+      if (changed) await assertOwnConnection(actor, connectionId, [integration]);
       return { connectionId, connectionOwnerId: existing.connectionOwnerId };
     }
     await assertOwnConnection(actor, connectionId, [integration]);

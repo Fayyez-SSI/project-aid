@@ -29,6 +29,69 @@ export const inAppMessenger: Messenger = {
   },
 };
 
+/** A short notice for a chat channel. */
+export interface ChatCard {
+  subject: string;
+  /** Who and what it is about, shown under the subject. */
+  context: string;
+  body: string;
+  replyUrl?: string;
+}
+
+export async function postTeamsCard(url: string, card: ChatCard): Promise<SendResult> {
+  const payload = {
+    type: "message",
+    attachments: [
+      {
+        contentType: "application/vnd.microsoft.card.adaptive",
+        content: {
+          $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+          type: "AdaptiveCard",
+          version: "1.4",
+          body: [
+            { type: "TextBlock", text: card.subject, weight: "Bolder", size: "Medium", wrap: true },
+            { type: "TextBlock", text: card.context, isSubtle: true, wrap: true },
+            { type: "TextBlock", text: card.body, wrap: true },
+          ],
+          actions: card.replyUrl ? [{ type: "Action.OpenUrl", title: "Answer", url: card.replyUrl }] : [],
+        },
+      },
+    ],
+  };
+  try {
+    await requestJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch((err: unknown) => {
+      // Webhooks often answer with plain text ("1"), which is not JSON; that is still success.
+      if (err instanceof Error && err.message === "response was not valid JSON") return {};
+      throw err;
+    });
+    return { channel: "teams", status: "sent" };
+  } catch (err) {
+    return failed("teams", err);
+  }
+}
+
+export async function postSlackCard(url: string, card: ChatCard): Promise<SendResult> {
+  const blocks: unknown[] = [
+    { type: "header", text: { type: "plain_text", text: card.subject.slice(0, 150) } },
+    { type: "section", text: { type: "mrkdwn", text: escapeSlack(`*${card.context}*\n${card.body}`).slice(0, 2900) } },
+  ];
+  if (card.replyUrl) {
+    blocks.push({ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "Answer" }, url: card.replyUrl, style: "primary" }] });
+  }
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: card.subject, blocks }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return { channel: "slack", status: "failed", detail: `HTTP ${res.status} from Slack webhook` };
+    return { channel: "slack", status: "sent" };
+  } catch (err) {
+    return failed("slack", err);
+  }
+}
+
 export const teamsMessenger: Messenger = {
   channel: "teams",
   label: "Microsoft Teams",
@@ -36,35 +99,7 @@ export const teamsMessenger: Messenger = {
   async send(message: OutboundMessage) {
     const url = message.webhookUrl ?? config.teamsWebhookUrl;
     if (!url) return stubbed("teams", "No Teams webhook: choose a Teams connection in the project's notification settings (or set TEAMS_WEBHOOK_URL).");
-    const card = {
-      type: "message",
-      attachments: [
-        {
-          contentType: "application/vnd.microsoft.card.adaptive",
-          content: {
-            $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
-            type: "AdaptiveCard",
-            version: "1.4",
-            body: [
-              { type: "TextBlock", text: message.subject, weight: "Bolder", size: "Medium", wrap: true },
-              { type: "TextBlock", text: `For ${message.to.name} - ${message.project.name}`, isSubtle: true, wrap: true },
-              { type: "TextBlock", text: message.body, wrap: true },
-            ],
-            actions: message.replyUrl ? [{ type: "Action.OpenUrl", title: "Answer", url: message.replyUrl }] : [],
-          },
-        },
-      ],
-    };
-    try {
-      await requestJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(card) }).catch((err: unknown) => {
-        // Webhooks often answer with plain text ("1"), which is not JSON; that is still success.
-        if (err instanceof Error && err.message === "response was not valid JSON") return {};
-        throw err;
-      });
-      return { channel: "teams", status: "sent" };
-    } catch (err) {
-      return failed("teams", err);
-    }
+    return postTeamsCard(url, { subject: message.subject, context: `For ${message.to.name} - ${message.project.name}`, body: message.body, replyUrl: message.replyUrl });
   },
 };
 
@@ -75,25 +110,7 @@ export const slackMessenger: Messenger = {
   async send(message: OutboundMessage) {
     const url = message.webhookUrl ?? config.slackWebhookUrl;
     if (!url) return stubbed("slack", "No Slack webhook: choose a Slack connection in the project's notification settings (or set SLACK_WEBHOOK_URL).");
-    const blocks: unknown[] = [
-      { type: "header", text: { type: "plain_text", text: message.subject.slice(0, 150) } },
-      { type: "section", text: { type: "mrkdwn", text: escapeSlack(`*${message.to.name}* (${message.project.name})\n${message.body}`).slice(0, 2900) } },
-    ];
-    if (message.replyUrl) {
-      blocks.push({ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "Answer" }, url: message.replyUrl, style: "primary" }] });
-    }
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: message.subject, blocks }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!res.ok) return { channel: "slack", status: "failed", detail: `HTTP ${res.status} from Slack webhook` };
-      return { channel: "slack", status: "sent" };
-    } catch (err) {
-      return failed("slack", err);
-    }
+    return postSlackCard(url, { subject: message.subject, context: `${message.to.name} (${message.project.name})`, body: message.body, replyUrl: message.replyUrl });
   },
 };
 
