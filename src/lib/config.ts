@@ -205,8 +205,23 @@ export const config = {
   get resendApiKey() {
     return env("RESEND_API_KEY");
   },
+  /** SMTP for system email, for example Gmail: smtp.gmail.com, 465, the address, an app password. */
+  get smtp(): { host: string; port: number; secure: boolean; user?: string; password?: string } | undefined {
+    const host = env("SMTP_HOST");
+    if (!host) return undefined;
+    const port = Number(env("SMTP_PORT") ?? 465) || 465;
+    const secureEnv = env("SMTP_SECURE");
+    return { host, port, secure: secureEnv ? secureEnv === "true" : port === 465, user: env("SMTP_USER"), password: env("SMTP_PASSWORD")?.replace(/\s+/g, "") };
+  },
+  get emailConfigured() {
+    return Boolean(this.smtp || this.resendApiKey);
+  },
   get emailFrom() {
-    return env("EMAIL_FROM") ?? "Project Aid <onboarding@resend.dev>";
+    const explicit = env("EMAIL_FROM");
+    if (explicit) return explicit;
+    const user = env("SMTP_USER");
+    if (env("SMTP_HOST") && user) return `Project Aid <${user}>`;
+    return "Project Aid <onboarding@resend.dev>";
   },
   /** Read any environment variable by name (used for per-source credentials). */
   secret(name?: string): string | undefined {

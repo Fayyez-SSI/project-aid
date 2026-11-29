@@ -77,6 +77,8 @@ export interface OutboundMessage {
   /** Link the recipient can use to answer without signing in. */
   replyUrl?: string;
   project: Project;
+  /** Slack or Teams webhook from the project's notification connection. */
+  webhookUrl?: string;
 }
 
 export interface SendResult {

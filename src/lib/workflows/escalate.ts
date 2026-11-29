@@ -4,6 +4,7 @@ import { codeStep, runAgent, withRun, type RunEvent } from "@/lib/agents/runtime
 import { assertProjectAccess, assertWrite } from "@/lib/auth/access";
 import { config } from "@/lib/config";
 import { getMessenger } from "@/lib/connectors";
+import { notifyWebhook } from "@/lib/integrations/resolve";
 import { loadPeople, searchEvents } from "@/lib/knowledge/evidence";
 import { audit } from "@/lib/security/audit";
 import { looksLikeInjection, redactSecrets } from "@/lib/security/redact";
@@ -106,7 +107,8 @@ export async function deliverToPerson(project: Project, message: { to: Person; s
   const records: DeliveryRecord[] = [];
   const channel = project.notifyChannel;
   try {
-    const result = await getMessenger(channel).send({ ...message, project });
+    const target = await notifyWebhook(project);
+    const result = target.problem ? { channel, status: "failed" as const, detail: target.problem } : await getMessenger(channel).send({ ...message, project, webhookUrl: target.url });
     records.push({ channel: result.channel, status: result.status, detail: result.detail ? truncate(result.detail, 200) : undefined, at: nowIso() });
   } catch (error) {
     records.push({ channel, status: "failed", detail: truncate(error instanceof Error ? error.message : "delivery failed", 200), at: nowIso() });

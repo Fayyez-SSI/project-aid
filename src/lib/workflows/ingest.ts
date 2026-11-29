@@ -1,7 +1,8 @@
 import { summarizer } from "@/lib/agents/defs/summarizer";
 import { codeStep, runAgent, withRun, type RunEvent } from "@/lib/agents/runtime";
 import { getConnector, getDeployMonitor, makeConnectorContext, registerConnector, registerDeployMonitor } from "@/lib/connectors";
-import type { RawItem } from "@/lib/connectors/types";
+import type { FetchResult, RawItem } from "@/lib/connectors/types";
+import { markConnectionProblem, prepareDeployTarget, prepareSource } from "@/lib/integrations/resolve";
 import { pickProvider } from "@/lib/llm";
 import { audit } from "@/lib/security/audit";
 import { looksLikeInjection, redactSecrets } from "@/lib/security/redact";
@@ -233,8 +234,13 @@ export async function syncProject(args: { project: Project; actor: Actor; trigge
       continue;
     }
     const since = source.cursor ?? source.lastSyncAt ?? new Date(now.getTime() - 14 * DAY).toISOString();
-    const ctx = makeConnectorContext(project, since, now);
-    const fetched = await connector.fetch(source, ctx);
+    const prepared = await prepareSource(source);
+    const fetched: FetchResult = prepared.problem
+      ? { items: [], status: "error", detail: prepared.problem }
+      : await connector.fetch(prepared.item, makeConnectorContext(project, since, now, prepared.secrets));
+    if (prepared.connection && fetched.status === "error" && /HTTP 40[13]|rejected|authentication/i.test(fetched.detail ?? "")) {
+      await markConnectionProblem(prepared.connection, `${source.name} in ${project.name}: ${fetched.detail}`);
+    }
     source.lastSyncAt = now.toISOString();
     source.lastSyncStatus = fetched.status;
     source.lastSyncDetail = fetched.detail ? truncate(fetched.detail, 200) : undefined;
@@ -247,8 +253,10 @@ export async function syncProject(args: { project: Project; actor: Actor; trigge
     for (const target of project.deployTargets) {
       const monitor = getDeployMonitor(target.provider);
       if (!monitor) continue;
-      const ctx = makeConnectorContext(project, new Date(now.getTime() - 7 * DAY).toISOString(), now);
-      const checked = await monitor.check(target, ctx, 5);
+      const prepared = await prepareDeployTarget(target);
+      const checked = prepared.problem
+        ? { deployments: [], status: "error" as const, detail: prepared.problem }
+        : await monitor.check(prepared.item, makeConnectorContext(project, new Date(now.getTime() - 7 * DAY).toISOString(), now, prepared.secrets), 5);
       out.sources.push({ sourceId: target.id, name: `${target.environment} (${monitor.label})`, status: checked.status, detail: checked.detail, items: checked.deployments.length });
       const raw: RawItem[] = checked.deployments.map((deployment) => ({
         source: "deploy",

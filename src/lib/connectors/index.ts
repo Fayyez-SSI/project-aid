@@ -1,4 +1,4 @@
-import { config } from "@/lib/config";
+import { CONNECTION_SECRET_PREFIX, secretFromEnv } from "@/lib/integrations/resolve";
 import type { DeployTarget, MessageChannel, Project, SourceKind } from "@/lib/types";
 import type { ConnectorContext, DeployMonitor, Messenger, SourceConnector } from "./types";
 import { githubConnector, githubDeployMonitor } from "./github";
@@ -40,8 +40,21 @@ export function listMessengers(): Messenger[] {
   return Array.from(messengers.values());
 }
 
-export function makeConnectorContext(project: Project, since: string, now: Date = new Date()): ConnectorContext {
-  return { project, since, now, secret: (envName) => config.secret(envName) };
+/**
+ * `secrets` holds credentials already resolved from the user's integration connection
+ * (keyed `conn:<sourceId>`). Otherwise only allowlisted host variables can be read.
+ */
+export function makeConnectorContext(project: Project, since: string, now: Date = new Date(), secrets: Record<string, string> = {}): ConnectorContext {
+  return {
+    project,
+    since,
+    now,
+    secret: (envName) => {
+      if (!envName) return undefined;
+      if (envName.startsWith(CONNECTION_SECRET_PREFIX)) return secrets[envName];
+      return secretFromEnv(envName);
+    },
+  };
 }
 
 for (const c of [githubConnector, azureDevOpsConnector, jiraConnector, teamsConnector, slackConnector, outlookConnector]) registerConnector(c);

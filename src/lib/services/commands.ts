@@ -2,6 +2,10 @@ import { AccessError, assertAdmin, assertWrite, requireProject } from "@/lib/aut
 import { hashPassword } from "@/lib/auth/password";
 import { parseDocument } from "@/lib/connectors";
 import type { RawItem } from "@/lib/connectors/types";
+import { DEPLOY_INTEGRATION, isAllowedSecretEnv, SOURCE_INTEGRATION } from "@/lib/integrations/resolve";
+import { assertOwnConnection } from "@/lib/integrations/service";
+import type { IntegrationKind } from "@/lib/integrations/types";
+import { safePublicUrl } from "@/lib/integrations/urls";
 import { audit } from "@/lib/security/audit";
 import { buildScenario, SCENARIOS } from "@/lib/seed/simulator";
 import { getStore } from "@/lib/store";
@@ -97,7 +101,7 @@ export async function createProject(actor: Actor, input: NewProjectInput): Promi
   return saveProject(actor, project, "project.created", project.name);
 }
 
-export async function updateProjectDetails(actor: Actor, projectId: string, patch: Partial<Pick<Project, "name" | "client" | "description" | "status" | "startDate" | "targetDate" | "notifyChannel">>): Promise<Project> {
+export async function updateProjectDetails(actor: Actor, projectId: string, patch: Partial<Pick<Project, "name" | "client" | "description" | "status" | "startDate" | "targetDate" | "notifyChannel" | "notifyConnectionId">>): Promise<Project> {
   const project = await writableProject(actor, projectId);
   const next: Project = { ...project };
   if (patch.name !== undefined) next.name = clean(patch.name, 80) || project.name;
@@ -105,6 +109,18 @@ export async function updateProjectDetails(actor: Actor, projectId: string, patc
   if (patch.description !== undefined) next.description = clean(patch.description, 600);
   if (patch.status && ["active", "paused", "completed"].includes(patch.status)) next.status = patch.status;
   if (patch.notifyChannel && ["in_app", "teams", "email", "slack"].includes(patch.notifyChannel)) next.notifyChannel = patch.notifyChannel as MessageChannel;
+  if (patch.notifyConnectionId !== undefined || next.notifyChannel !== project.notifyChannel) {
+    const wanted = clean(patch.notifyConnectionId ?? project.notifyConnectionId, 80);
+    const kind = next.notifyChannel === "slack" || next.notifyChannel === "teams" ? next.notifyChannel : undefined;
+    if (!wanted || !kind) {
+      next.notifyConnectionId = undefined;
+      next.notifyConnectionOwnerId = undefined;
+    } else if (!(wanted === project.notifyConnectionId && next.notifyChannel === project.notifyChannel)) {
+      await assertOwnConnection(actor, wanted, [kind]);
+      next.notifyConnectionId = wanted;
+      next.notifyConnectionOwnerId = actor.id;
+    }
+  }
   for (const field of ["startDate", "targetDate"] as const) {
     const value = patch[field];
     if (value) {
@@ -143,20 +159,69 @@ function cleanConfig(config: Record<string, string> | undefined): Record<string,
   return out;
 }
 
-/** Adds or updates a source. Credentials are referenced by environment variable name only. */
-export async function upsertSource(actor: Actor, projectId: string, input: { id?: string; kind: string; name: string; enabled: boolean; config: Record<string, string>; secretEnv?: string }): Promise<Project> {
+interface CredentialInput {
+  /** One of the actor's integration connections; "" detaches. */
+  connectionId?: string;
+  /** Name of a host environment variable (administrators only). */
+  secretEnv?: string;
+}
+
+interface CredentialHolder {
+  config: Record<string, string>;
+  connectionId?: string;
+  connectionOwnerId?: string;
+  secretEnv?: string;
+}
+
+/**
+ * Decides which credential a source or deployment target uses.
+ * - A connection can only be attached by its owner.
+ * - Someone else's connection can stay attached, but then the settings that decide
+ *   where its token is sent (repository, organisation, URL) cannot change.
+ * - Host environment variables are for administrators, from an allowlist.
+ */
+async function chooseCredential(actor: Actor, existing: CredentialHolder | undefined, input: CredentialInput, config: Record<string, string>, integration: IntegrationKind | undefined): Promise<Pick<CredentialHolder, "connectionId" | "connectionOwnerId" | "secretEnv">> {
+  const connectionId = clean(input.connectionId, 80);
+  if (connectionId) {
+    if (!integration) throw new Error("This kind cannot use an integration connection.");
+    if (existing?.connectionId === connectionId && existing.connectionOwnerId && existing.connectionOwnerId !== actor.id) {
+      if (JSON.stringify(existing.config) !== JSON.stringify(config)) throw new Error("This uses another person's connection, so only they can change its settings. Choose one of your own connections to change them.");
+      return { connectionId, connectionOwnerId: existing.connectionOwnerId };
+    }
+    await assertOwnConnection(actor, connectionId, [integration]);
+    return { connectionId, connectionOwnerId: actor.id };
+  }
+  const secretEnv = clean(input.secretEnv, 60);
+  if (!secretEnv) return {};
+  if (secretEnv === existing?.secretEnv && !existing.connectionId) {
+    if (actor.role !== "admin" && JSON.stringify(existing.config) !== JSON.stringify(config)) throw new Error("This uses a server credential, so only an administrator can change its settings. Choose one of your own connections instead.");
+    return { secretEnv };
+  }
+  assertAdmin(actor);
+  if (!ENV_NAME.test(secretEnv)) throw new Error("The credential must be the name of an environment variable, for example GITHUB_TOKEN. Never paste the secret itself.");
+  if (!isAllowedSecretEnv(secretEnv)) throw new Error(`${secretEnv} is not on the list of variables sources may use. Use a name starting with PA_SOURCE_, or add it to SOURCE_SECRET_ENVS.`);
+  return { secretEnv };
+}
+
+/** Adds or updates a source. Credentials come from the actor's own connection, or (administrators) a host variable. */
+export async function upsertSource(actor: Actor, projectId: string, input: { id?: string; kind: string; name: string; enabled: boolean; config: Record<string, string> } & CredentialInput): Promise<Project> {
   const project = await writableProject(actor, projectId);
   if (!SOURCE_KINDS.has(input.kind)) throw new Error("Unsupported source kind.");
-  const secretEnv = clean(input.secretEnv, 60);
-  if (secretEnv && !ENV_NAME.test(secretEnv)) throw new Error("The credential must be the name of an environment variable, for example GITHUB_TOKEN. Never paste the secret itself.");
   const existing = project.sources.find((source) => source.id === input.id);
+  const kind = input.kind as SourceConfig["kind"];
+  const config = cleanConfig(input.config);
+  if (config.baseUrl && !safePublicUrl(config.baseUrl)) throw new Error("The base URL must be an https address on the public internet.");
+  const credential = await chooseCredential(actor, existing?.kind === kind ? existing : undefined, input, config, SOURCE_INTEGRATION[kind]);
   const source: SourceConfig = {
     ...(existing ?? { id: newId("src"), lastSyncStatus: "never" as const }),
-    kind: input.kind as SourceConfig["kind"],
+    kind,
     name: clean(input.name, 80) || input.kind,
     enabled: Boolean(input.enabled),
-    config: cleanConfig(input.config),
-    secretEnv: secretEnv || undefined,
+    config,
+    connectionId: undefined,
+    connectionOwnerId: undefined,
+    secretEnv: undefined,
+    ...credential,
   };
   const sources = existing ? project.sources.map((s) => (s.id === existing.id ? source : s)) : [...project.sources, source];
   return saveProject(actor, { ...project, sources }, existing ? "project.source_updated" : "project.source_added", `${source.kind}: ${source.name}`);
@@ -167,17 +232,17 @@ export async function removeSource(actor: Actor, projectId: string, sourceId: st
   return saveProject(actor, { ...project, sources: project.sources.filter((source) => source.id !== sourceId) }, "project.source_removed", sourceId);
 }
 
-export async function upsertDeployTarget(actor: Actor, projectId: string, input: { id?: string; environment: string; provider: string; config: Record<string, string>; secretEnv?: string }): Promise<Project> {
+export async function upsertDeployTarget(actor: Actor, projectId: string, input: { id?: string; environment: string; provider: string; config: Record<string, string> } & CredentialInput): Promise<Project> {
   const project = await writableProject(actor, projectId);
   if (!["vercel", "github", "healthcheck", "azure", "simulated"].includes(input.provider)) throw new Error("Unsupported deployment provider.");
   const environment = clean(input.environment, 40).toLowerCase();
   if (!environment) throw new Error("Name the environment, for example production.");
-  const secretEnv = clean(input.secretEnv, 60);
-  if (secretEnv && !ENV_NAME.test(secretEnv)) throw new Error("The credential must be the name of an environment variable.");
   const config = cleanConfig(input.config);
-  if (input.provider === "healthcheck" && !/^https:\/\//i.test(config.url ?? "")) throw new Error("A health check needs an https URL.");
+  if (input.provider === "healthcheck" && !safePublicUrl(config.url)) throw new Error("A health check needs an https URL on the public internet.");
   const existing = project.deployTargets.find((target) => target.id === input.id);
-  const target: DeployTarget = { id: existing?.id ?? newId("dpt"), environment, provider: input.provider as DeployTarget["provider"], config, secretEnv: secretEnv || undefined };
+  const provider = input.provider as DeployTarget["provider"];
+  const credential = await chooseCredential(actor, existing?.provider === provider ? existing : undefined, input, config, DEPLOY_INTEGRATION[provider]);
+  const target: DeployTarget = { id: existing?.id ?? newId("dpt"), environment, provider, config, ...credential };
   const deployTargets = existing ? project.deployTargets.map((t) => (t.id === existing.id ? target : t)) : [...project.deployTargets, target];
   return saveProject(actor, { ...project, deployTargets }, "project.deploy_target_saved", `${environment} via ${target.provider}`);
 }

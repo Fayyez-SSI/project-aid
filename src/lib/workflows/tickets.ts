@@ -2,8 +2,8 @@ import { ticketDeduper } from "@/lib/agents/defs/ticket-deduper";
 import { ticketExtractor } from "@/lib/agents/defs/ticket-extractor";
 import { codeStep, runAgent, withRun, type RunEvent } from "@/lib/agents/runtime";
 import { assertProjectAccess, assertWrite } from "@/lib/auth/access";
-import { config } from "@/lib/config";
 import { createGithubIssue } from "@/lib/connectors";
+import { githubTokenForSource } from "@/lib/integrations/resolve";
 import { loadPeople, searchTickets } from "@/lib/knowledge/evidence";
 import { audit } from "@/lib/security/audit";
 import { looksLikeInjection, redactSecrets } from "@/lib/security/redact";
@@ -147,7 +147,7 @@ function nextTicketNumber(project: Project, tickets: Ticket[]): number {
 async function mirrorToGithub(project: Project, actor: Actor, ticket: Ticket): Promise<Ticket["external"] | undefined> {
   const source = project.sources.find((s) => s.kind === "github" && s.enabled && s.config.createIssues === "true");
   if (!source) return undefined;
-  const token = config.secret(source.secretEnv ?? "GITHUB_TOKEN");
+  const token = await githubTokenForSource(source);
   const { owner, repo } = source.config;
   if (!token || !owner || !repo) return undefined;
   try {
