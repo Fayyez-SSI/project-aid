@@ -39,7 +39,7 @@ export async function createProjectAction(input: commands.NewProjectInput): Prom
   return act(async (actor) => ({ id: (await commands.createProject(actor, input)).id }), ["/"]);
 }
 
-export async function updateProjectDetailsAction(projectId: string, patch: Partial<Pick<Project, "name" | "client" | "description" | "status" | "startDate" | "targetDate" | "notifyChannel">>): Promise<ActionResult> {
+export async function updateProjectDetailsAction(projectId: string, patch: Partial<Pick<Project, "name" | "client" | "description" | "status" | "startDate" | "targetDate" | "notifyChannel" | "notifyConnectionId">>): Promise<ActionResult> {
   return act(async (actor) => (await commands.updateProjectDetails(actor, projectId, patch), null), ["/"]);
 }
 
@@ -51,7 +51,7 @@ export async function setPrivacyAction(projectId: string, patch: Partial<Privacy
   return act(async (actor) => (await commands.setPrivacy(actor, projectId, patch), null), [projectPath(projectId)]);
 }
 
-export async function upsertSourceAction(projectId: string, input: { id?: string; kind: string; name: string; enabled: boolean; config: Record<string, string>; secretEnv?: string }): Promise<ActionResult> {
+export async function upsertSourceAction(projectId: string, input: { id?: string; kind: string; name: string; enabled: boolean; config: Record<string, string>; connectionId?: string; secretEnv?: string }): Promise<ActionResult> {
   return act(async (actor) => (await commands.upsertSource(actor, projectId, input), null), [projectPath(projectId)]);
 }
 
@@ -59,7 +59,7 @@ export async function removeSourceAction(projectId: string, sourceId: string): P
   return act(async (actor) => (await commands.removeSource(actor, projectId, sourceId), null), [projectPath(projectId)]);
 }
 
-export async function upsertDeployTargetAction(projectId: string, input: { id?: string; environment: string; provider: string; config: Record<string, string>; secretEnv?: string }): Promise<ActionResult> {
+export async function upsertDeployTargetAction(projectId: string, input: { id?: string; environment: string; provider: string; config: Record<string, string>; connectionId?: string; secretEnv?: string }): Promise<ActionResult> {
   return act(async (actor) => (await commands.upsertDeployTarget(actor, projectId, input), null), [projectPath(projectId)]);
 }
 
