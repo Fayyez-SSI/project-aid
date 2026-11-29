@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { loginAction } from "@/app/actions";
+import { loginAction } from "@/app/auth-actions";
 import { Button, Field, Input } from "@/components/ui";
 
 interface Account {
