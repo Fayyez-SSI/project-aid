@@ -15,6 +15,14 @@ A command center for project directors who run many software projects at once. P
 
 ![architecture diagram](https://raw.githubusercontent.com/Fayyez-SSI/project-aid/main/docs/Architecture.png)
 
+### Demo Profiles
+
+| Name | Email | Role | Password |
+|---|---|---|---|
+| Sara Khan | sara.khan@ssi.example | Project director | admin123 |
+| Omar Siddiqui | omar.siddiqui@ssi.example | Project director | admin123 |
+| Ayesha Malik | admin@ssi.example | Administrator | admin123 |
+
 ### Documentation
 
 Product scope, workflows and integrations: [docs/PRODUCT.md](docs/PRODUCT.md). Architecture, agents, grounding and security: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Cost per workflow and per month: [docs/COSTS.md](docs/COSTS.md).
