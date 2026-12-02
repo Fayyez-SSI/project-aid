@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { loginAction, logoutAction } from "@/app/auth-actions";
+import { logoutAction } from "@/app/auth-actions";
 import { Button, Callout } from "@/components/ui";
 import { getCurrentActor, getSupabaseUser } from "@/lib/auth/current";
 import { config } from "@/lib/config";
-import { DEMO_ACCOUNTS } from "@/lib/seed";
-import { AuthForm } from "./auth-form";
 import { AuthShell } from "./auth-shell";
+import { judgeLoginAccounts } from "./judge-accounts";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -23,6 +22,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const query = await searchParams;
   const key = Array.isArray(query.notice) ? query.notice[0] : query.notice;
   const notice = key ? NOTICES[key] : undefined;
+  const judgeAccounts = judgeLoginAccounts();
+  const judgePassword = config.demoPassword;
 
   if (config.authMode === "supabase") {
     const user = await getSupabaseUser();
@@ -58,14 +59,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             </form>
           </>
         ) : (
-          <AuthForm
-            action={loginAction}
-            submitLabel="Sign in"
-            fields={[
-              { name: "email", label: "Email", type: "email", autoComplete: "username", placeholder: "you@company.com" },
-              { name: "password", label: "Password", type: "password", autoComplete: "current-password" },
-            ]}
-          />
+          <LoginForm judgeAccounts={judgeAccounts} judgePassword={judgePassword} />
         )}
       </AuthShell>
     );
@@ -73,8 +67,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
 
   const signInReady = config.authMode === "demo" && Boolean(config.authSecret);
   const demoReady = config.seedDemo && Boolean(config.demoPassword);
-  // The development default password is shown to make local demos one click; a configured password never is.
-  const devPassword = !config.isProduction && !process.env.DEMO_PASSWORD ? config.demoPassword : undefined;
   return (
     <AuthShell>
       {!signInReady && (
@@ -87,7 +79,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           Set DEMO_PASSWORD to enable the seeded demo accounts.
         </Callout>
       )}
-      {signInReady ? <LoginForm accounts={demoReady ? DEMO_ACCOUNTS.map(({ name, email, note }) => ({ name, email, note })) : []} devPassword={devPassword} /> : null}
+      {signInReady ? <LoginForm judgeAccounts={judgeAccounts} judgePassword={judgePassword} /> : null}
     </AuthShell>
   );
 }
